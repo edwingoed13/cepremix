@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * Letra en 3D: las líneas giran sobre un cilindro y se desenfocan con la distancia. Al cambiar de
- * línea suben en cascada, cada una con su resorte. La que suena se rellena palabra por palabra
- * cuando la letra trae esos tiempos. Tocar una línea salta a ese momento.
+ * línea suben en cascada, cada una con su resorte. La que suena se rellena palabra por palabra,
+ * con el borde verde marcando por dónde va la voz. Tocar una línea salta a ese momento.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { LocateFixed } from 'lucide-vue-next'
 import { usePlayerStore } from '@/features/player/player.store'
-import { activeLine, withGaps, wordProgress, type Lyrics } from './lyrics'
+import { activeLine, withGaps, withWords, wordProgress, type Lyrics } from './lyrics'
 
 const props = defineProps<{ lyrics: Lyrics | null }>() // null: aún se busca
 const player = usePlayerStore()
@@ -20,7 +20,7 @@ const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const synced = computed(() => props.lyrics?.kind === 'synced')
 const lines = computed(() => {
   const all = props.lyrics?.lines ?? []
-  return synced.value ? withGaps(all) : all
+  return synced.value ? withWords(withGaps(all)) : all
 })
 const canSeek = computed(() => synced.value && !player.isRemote) // en una sala movería a todos
 const scroller = ref<HTMLElement | null>(null)
@@ -123,7 +123,7 @@ function frame(): void {
     const end = lines.value[active.value + 1]?.t ?? Infinity
     if (line?.words && words.length === line.words.length) {
       wordProgress(line.words, now, end).forEach((p, i) => {
-        words[i]!.style.setProperty('--w', `${(p * 130 - 15).toFixed(1)}%`)
+        words[i]!.style.setProperty('--w', `${(p * 165 - 20).toFixed(1)}%`)
         words[i]!.style.setProperty('--p', p.toFixed(3))
       })
     } else if (line?.gap && words.length === 3) {
@@ -239,8 +239,6 @@ onBeforeUnmount(() => {
       >
         <span v-if="line.gap" class="dots"><i /><i /><i /></span>
         <template v-else-if="line.words"><span v-for="(word, w) in line.words" :key="w" class="w k">{{ word[1] }}</span></template>
-        <!-- Sin tiempos por palabra: solo se encienden una tras otra al llegar la línea -->
-        <template v-else-if="synced"><span v-for="(word, w) in line.text.split(/(?<= )/)" :key="w" class="w s" :style="{ '--i': w }">{{ word }}</span></template>
         <template v-else>{{ line.text }}</template>
       </component>
       <p v-if="lyrics" class="credit">Letra: LRCLIB</p>
@@ -332,26 +330,23 @@ button.line { -webkit-tap-highlight-color: transparent; }
 button.line:active { opacity: 1; scale: 0.97; }
 
 .w { display: inline-block; max-width: 100%; white-space: break-spaces; } /* conserva el espacio final */
-/* Con tiempos: se rellena con luz mientras se canta y sube un poco */
+/* Se rellena mientras se canta, con el verde en la sílaba que suena, y sube un poco */
 .line.on .k {
-  --w: -15%;
+  --w: -20%;
   --p: 0;
-  background: linear-gradient(90deg, #fff calc(var(--w) - 15%), rgba(255, 255, 255, 0.36) calc(var(--w) + 15%));
+  background: linear-gradient(90deg, #fff calc(var(--w) - 45%), var(--accent) calc(var(--w) - 12%), var(--accent) var(--w), rgba(255, 255, 255, 0.38) calc(var(--w) + 18%));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   transform: translateY(calc(var(--p) * -3px));
 }
-/* Sin tiempos: ola de luz de izquierda a derecha */
-.line.on .s { animation: light 0.55s cubic-bezier(0.2, 0.9, 0.25, 1) backwards; animation-delay: calc(var(--i) * 55ms); }
-@keyframes light { from { opacity: 0.36; transform: translateY(4px); } }
 
 .dots { display: inline-flex; gap: 11px; padding: 10px 2px; }
 .dots i { width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
 .line.gap:not(.on) { padding-block: 0; }
 .line.gap:not(.on) .dots { transform: scale(0.55); transform-origin: 0 50%; opacity: 0.6; }
 .line.gap.on .dots { animation: breathe 2.4s ease-in-out infinite; }
-.line.gap.on .dots i { --p: 0; opacity: calc(0.3 + var(--p) * 0.7); transform: scale(calc(0.8 + var(--p) * 0.3)); }
+.line.gap.on .dots i { --p: 0; opacity: calc(0.3 + var(--p) * 0.7); transform: scale(calc(0.8 + var(--p) * 0.3)); background: color-mix(in srgb, var(--accent) calc(var(--p) * 100%), #fff); }
 @keyframes breathe { 50% { transform: scale(1.12); } }
 
 .loading { display: grid; gap: 24px; padding: 30% 6px 0; animation: appear 0.4s 0.25s backwards; }
@@ -408,6 +403,6 @@ button.line:active { opacity: 1; scale: 0.97; }
   .line { padding: 5px 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .line.gap.on .dots, .line.on .s, .loading, .loading i { animation: none; }
+  .line.gap.on .dots, .loading, .loading i { animation: none; }
 }
 </style>
