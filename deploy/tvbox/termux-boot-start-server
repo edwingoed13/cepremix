@@ -1,0 +1,6 @@
+#!/data/data/com.termux/files/usr/bin/sh
+termux-wake-lock
+sshd
+nginx
+[ -x ~/apps/start.sh ] && ~/apps/start.sh &
+(sleep 20; ~/apps/tunnel.sh) &

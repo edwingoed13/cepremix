@@ -29,6 +29,7 @@ REGISTRATION_CODE = os.getenv("REGISTRATION_CODE", "").strip()
 SESSION_TTL = 90 * 24 * 3600  # 90 días sin uso -> la sesión caduca
 MAX_LIBRARY_BYTES = 2 * 1024 * 1024
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,24}$")
+AVATAR_STYLES = {"initials", "headphones", "music", "disc", "star"}
 
 _lock = threading.Lock()
 
@@ -66,6 +67,9 @@ def init_db() -> None:
             );
             """
         )
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(users)")}
+        if "avatar_style" not in columns:
+            c.execute("ALTER TABLE users ADD COLUMN avatar_style TEXT NOT NULL DEFAULT 'initials'")
 
 
 def _hash_token(token: str) -> str:
@@ -73,7 +77,7 @@ def _hash_token(token: str) -> str:
 
 
 def _public(row: sqlite3.Row) -> Dict[str, Any]:
-    return {"id": row["id"], "username": row["username"], "display_name": row["display_name"]}
+    return {"id": row["id"], "username": row["username"], "display_name": row["display_name"], "avatar_style": row["avatar_style"]}
 
 
 def _new_session(c: sqlite3.Connection, user_id: str) -> str:
@@ -157,7 +161,7 @@ def register(
         except sqlite3.IntegrityError:
             return JSONResponse({"error": "Ese usuario ya existe"}, status_code=409)
         token = _new_session(c, user_id)
-    return {"token": token, "user": {"id": user_id, "username": username, "display_name": display_name}}
+    return {"token": token, "user": {"id": user_id, "username": username, "display_name": display_name, "avatar_style": "initials"}}
 
 
 @router.post("/auth/login")
@@ -186,6 +190,22 @@ def logout(request: Request):
 def me(request: Request):
     user = current_user(request)
     return {"user": user} if user else _unauthorized()
+
+
+@router.patch("/me/profile")
+def update_profile(request: Request, display_name: str = Body(...), avatar_style: str = Body("initials")):
+    user = current_user(request)
+    if not user:
+        return _unauthorized()
+    name = display_name.strip()
+    if not 2 <= len(name) <= 40:
+        return JSONResponse({"error": "El nombre debe tener entre 2 y 40 caracteres"}, status_code=400)
+    if avatar_style not in AVATAR_STYLES:
+        return JSONResponse({"error": "Avatar no válido"}, status_code=400)
+    with _lock, _connect() as c:
+        c.execute("UPDATE users SET display_name = ?, avatar_style = ? WHERE id = ?", (name, avatar_style, user["id"]))
+        row = c.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    return {"user": _public(row)}
 
 
 EMPTY_LIBRARY = {"favorites": [], "history": [], "playlists": []}

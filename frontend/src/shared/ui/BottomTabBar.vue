@@ -43,10 +43,11 @@ const tabs = [
   display: flex;
   align-items: flex-start;
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
-  padding-top: 6px;
+  padding-top: 7px;
   padding-bottom: env(safe-area-inset-bottom);
   /* Vidrio esmerilado (Apple Music) sobre un desvanecido (Spotify) */
-  background: linear-gradient(to top, var(--bg) 35%, color-mix(in srgb, var(--bg) 70%, transparent));
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  border-top: 1px solid var(--border);
   backdrop-filter: blur(20px) saturate(1.6);
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
 }
@@ -55,7 +56,7 @@ const tabs = [
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   color: var(--text-muted);
   text-decoration: none;
   font-size: 10.5px;
@@ -67,6 +68,10 @@ const tabs = [
   position: relative;
   display: grid;
   place-items: center;
+  min-width: 42px;
+  height: 29px;
+  border-radius: 12px;
+  transition: background .2s ease, color .2s ease;
 }
 .badge {
   position: absolute;
@@ -81,7 +86,9 @@ const tabs = [
 }
 .tab--active .ic {
   color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
+.tab--active .label { color: var(--text); }
 .tab:active {
   transform: scale(0.92);
 }

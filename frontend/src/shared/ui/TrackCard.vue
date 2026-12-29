@@ -67,7 +67,7 @@ function onFab(): void {
   display: block;
   width: var(--w);
   aspect-ratio: 1;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   overflow: hidden;
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
@@ -100,7 +100,7 @@ function onFab(): void {
 }
 .title {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .current .title {
   color: var(--accent);

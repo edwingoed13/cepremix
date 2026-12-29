@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/features/auth/auth.store'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -8,6 +9,7 @@ export const router = createRouter({
     { path: '/rooms', name: 'rooms', component: () => import('@/pages/RoomsPage.vue') },
     { path: '/room/:id', name: 'room', component: () => import('@/pages/RoomPage.vue') },
     { path: '/playlist/:id', name: 'playlist', component: () => import('@/pages/PlaylistPage.vue') },
+    { path: '/album/:id', name: 'album', component: () => import('@/pages/AlbumPage.vue') },
     { path: '/library', name: 'library', component: () => import('@/pages/LibraryPage.vue') },
     { path: '/settings', name: 'settings', component: () => import('@/pages/SettingsPage.vue') },
     { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue') },
@@ -15,4 +17,22 @@ export const router = createRouter({
     { path: '/acceso/crear-sala', name: 'access-create-room', component: () => import('@/pages/AccessCreateRoomPage.vue') },
   ],
   scrollBehavior: () => ({ top: 0 }),
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  if (!auth.ready) await auth.init()
+
+  if (to.name === 'login') {
+    if (!auth.isLoggedIn) return true
+    const next = to.query.next
+    return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')
+      ? next
+      : { name: 'home' }
+  }
+
+  if (!auth.isLoggedIn) {
+    return { name: 'login', query: { next: to.fullPath } }
+  }
+  return true
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChevronLeft, Play, Pause, Shuffle, Trash2, ListMusic } from 'lucide-vue-next'
+import { ChevronLeft, Play, Pause, Shuffle, Trash2, ListMusic, Pencil } from 'lucide-vue-next'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import PlaylistCover from '@/shared/ui/PlaylistCover.vue'
@@ -52,18 +52,22 @@ function shufflePlay(): void {
   if (!player.shuffle) player.toggleShuffle()
   playAll(Math.floor(Math.random() * pl.tracks.length))
 }
-function removeTrack(trackId: string): void {
+async function renamePlaylist(): Promise<void> {
   const pl = playlist.value
-  if (pl) {
-    lib.removeTrackFromPlaylist(pl.id, trackId)
-    ui.toast('Quitada de la playlist')
+  if (!pl) return
+  const name = await ui.promptText('Renombrar playlist', pl.name, { confirmLabel: 'Guardar' })
+  if (!name) return
+  if (!lib.renamePlaylist(pl.id, name)) {
+    ui.toast('El nombre debe tener entre 1 y 50 caracteres')
+    return
   }
+  ui.toast('Playlist renombrada')
 }
 async function removePlaylist(): Promise<void> {
   const pl = playlist.value
   if (!pl) return
   const ok = await ui.confirmAction(`¿Eliminar "${pl.name}"?`, {
-    message: 'Se borrará la playlist de este dispositivo. Las canciones seguirán en tu historial.',
+    message: 'Se eliminará esta playlist. Las canciones no se borrarán de tus favoritos ni de otras playlists.',
     confirmLabel: 'Eliminar',
     danger: true,
   })
@@ -95,14 +99,17 @@ async function removePlaylist(): Promise<void> {
     </header>
 
     <div class="page body">
-      <div v-if="playlist && playlist.tracks.length" class="actions">
-        <button class="play-fab big" :aria-label="playingThis && player.isPlaying ? 'Pausar' : 'Reproducir'" @click="onMainPlay">
+      <div v-if="playlist" class="actions">
+        <button v-if="playlist.tracks.length" class="play-fab big" :aria-label="playingThis && player.isPlaying ? 'Pausar' : 'Reproducir'" @click="onMainPlay">
           <component :is="playingThis && player.isPlaying ? Pause : Play" :size="24" fill="currentColor" />
         </button>
-        <button class="icon-btn muted" aria-label="Reproducir en aleatorio" title="Aleatorio" @click="shufflePlay">
+        <button v-if="playlist.tracks.length" class="icon-btn muted" aria-label="Reproducir en aleatorio" title="Aleatorio" @click="shufflePlay">
           <Shuffle :size="24" />
         </button>
         <span class="spacer" />
+        <button class="icon-btn muted" aria-label="Renombrar playlist" title="Renombrar playlist" @click="renamePlaylist">
+          <Pencil :size="19" />
+        </button>
         <button class="icon-btn muted" aria-label="Eliminar playlist" title="Eliminar playlist" @click="removePlaylist">
           <Trash2 :size="20" />
         </button>
@@ -114,9 +121,8 @@ async function removePlaylist(): Promise<void> {
             :track="t"
             :index="i"
             show-more
-            more-label="Quitar de la playlist"
             @select="playAll(i)"
-            @more="removeTrack(t.id)"
+            @more="ui.openAddToPlaylist(t, { kind: 'playlist', playlistId })"
           />
         </li>
       </ul>
@@ -129,9 +135,6 @@ async function removePlaylist(): Promise<void> {
       />
       <EmptyState v-else :icon="ListMusic" title="No encontramos esta playlist" hint="Puede que se haya eliminado" />
 
-      <div v-if="playlist && !playlist.tracks.length" class="empty-actions">
-        <button class="btn" @click="removePlaylist"><Trash2 :size="16" /> Eliminar playlist</button>
-      </div>
     </div>
   </div>
 </template>
@@ -140,8 +143,8 @@ async function removePlaylist(): Promise<void> {
 .hero {
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--tint) 70%, #000),
-    color-mix(in srgb, var(--tint) 18%, var(--bg-elev))
+    color-mix(in srgb, var(--tint) 44%, #111516),
+    color-mix(in srgb, var(--tint) 10%, var(--bg-elev))
   );
   transition: background 0.6s ease;
 }
@@ -163,7 +166,7 @@ async function removePlaylist(): Promise<void> {
 .cover {
   width: min(56vw, 220px) !important;
   height: min(56vw, 220px) !important;
-  border-radius: var(--radius-sm) !important;
+  border-radius: var(--radius) !important;
   box-shadow: var(--shadow-2);
 }
 .kicker {
@@ -179,7 +182,7 @@ async function removePlaylist(): Promise<void> {
   font-size: 28px;
   line-height: 1.05;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.045em;
   color: #fff;
   overflow-wrap: anywhere;
 }
@@ -203,10 +206,6 @@ async function removePlaylist(): Promise<void> {
 }
 .spacer {
   flex: 1;
-}
-.empty-actions {
-  display: flex;
-  justify-content: center;
 }
 @media (min-width: 1024px) {
   .hero-inner {

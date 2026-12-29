@@ -1,16 +1,63 @@
 <script setup lang="ts">
-import { Plus } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { Check, Heart, Plus, Trash2 } from 'lucide-vue-next'
 import AppSheet from '@/shared/ui/AppSheet.vue'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { useLibraryStore } from '@/features/library/library.store'
 
 const ui = useUiStore()
 const lib = useLibraryStore()
+const isFavorite = computed(() => !!ui.addTarget && lib.isFavorite(ui.addTarget.id))
+const removeLabel = computed(() => {
+  switch (ui.addContext.kind) {
+    case 'favorites':
+      return ''
+    case 'history':
+      return 'Quitar del historial'
+    case 'playlist':
+      return 'Quitar de esta playlist'
+    default:
+      return ''
+  }
+})
 
 function add(playlistId: string): void {
   if (!ui.addTarget) return
   const ok = lib.addTrackToPlaylist(playlistId, ui.addTarget)
   ui.toast(ok ? 'Añadida a la playlist' : 'Ya estaba en la playlist')
+  ui.closeAddToPlaylist()
+}
+
+function toggleFavorite(): void {
+  const track = ui.addTarget
+  if (!track) return
+  const wasFavorite = lib.isFavorite(track.id)
+  lib.toggleFavorite(track)
+  ui.toast(wasFavorite ? 'Quitada de favoritos' : 'Añadida a favoritos')
+  ui.closeAddToPlaylist()
+}
+
+function removeFromCurrentList(): void {
+  const track = ui.addTarget
+  if (!track) return
+  let message = 'Canción eliminada'
+  switch (ui.addContext.kind) {
+    case 'favorites':
+      lib.removeFromFavorites(track.id)
+      message = 'Quitada de favoritos'
+      break
+    case 'history':
+      lib.removeFromHistory(track.id)
+      message = 'Quitada del historial'
+      break
+    case 'playlist':
+      lib.removeTrackFromPlaylist(ui.addContext.playlistId, track.id)
+      message = 'Quitada de la playlist'
+      break
+    default:
+      return
+  }
+  ui.toast(message)
   ui.closeAddToPlaylist()
 }
 
@@ -26,7 +73,24 @@ async function createAndAdd(): Promise<void> {
 </script>
 
 <template>
-  <AppSheet :open="!!ui.addTarget" title="Añadir a playlist" @close="ui.closeAddToPlaylist()">
+  <AppSheet :open="!!ui.addTarget" title="Opciones de canción" @close="ui.closeAddToPlaylist()">
+    <div v-if="ui.addTarget" class="track-preview">
+      <img :src="ui.addTarget.thumbnail" alt="" />
+      <span class="track-copy">
+        <strong>{{ ui.addTarget.title }}</strong>
+        <small>{{ ui.addTarget.artist }}</small>
+      </span>
+    </div>
+    <button class="opt favorite" :class="{ liked: isFavorite }" @click="toggleFavorite">
+      <Heart :size="18" :fill="isFavorite ? 'currentColor' : 'none'" />
+      <span>{{ isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos' }}</span>
+      <Check v-if="isFavorite" :size="16" class="check" />
+    </button>
+    <button v-if="removeLabel" class="opt remove" @click="removeFromCurrentList">
+      <Trash2 :size="18" />
+      <span>{{ removeLabel }}</span>
+    </button>
+    <p class="section-title">GUARDAR EN PLAYLIST</p>
     <button class="opt new" @click="createAndAdd()">
       <Plus :size="18" /> Nueva playlist
     </button>
@@ -38,6 +102,42 @@ async function createAndAdd(): Promise<void> {
 </template>
 
 <style scoped>
+.track-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.track-preview img {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: var(--surface-3);
+}
+.track-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.track-copy strong,
+.track-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track-copy strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.track-copy small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
 .opt {
   display: flex;
   align-items: center;
@@ -57,9 +157,33 @@ async function createAndAdd(): Promise<void> {
 .opt .name {
   flex: 1;
 }
+.opt span {
+  flex: 1;
+}
 .cnt {
   color: var(--text-muted);
   font-size: 13px;
+}
+.favorite {
+  color: var(--text);
+}
+.favorite.liked {
+  color: var(--accent);
+}
+.favorite .check {
+  color: var(--accent);
+}
+.remove {
+  color: var(--danger);
+}
+.section-title {
+  margin: var(--space-3) 0 var(--space-1);
+  padding: var(--space-2) var(--space-3) 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-subtle);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .1em;
 }
 .new {
   color: var(--accent);

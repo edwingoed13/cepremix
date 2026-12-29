@@ -163,9 +163,10 @@ function toggleFav(): void {
   grid-template-columns: minmax(200px, 1fr) minmax(380px, 1.6fr) minmax(200px, 1fr);
   align-items: center;
   gap: var(--space-4);
-  height: 80px;
+  height: 82px;
   padding: 0 var(--space-4);
   background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 .now {
   display: flex;
@@ -184,7 +185,7 @@ function toggleFav(): void {
   display: block;
   width: 56px;
   height: 56px;
-  border-radius: var(--radius-xs);
+  border-radius: 9px;
   object-fit: cover;
   box-shadow: var(--shadow-1);
 }
@@ -264,8 +265,8 @@ function toggleFav(): void {
   width: 100px;
 }
 .play {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   border: 0;
   width: 34px;
   height: 34px;

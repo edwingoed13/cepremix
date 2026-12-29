@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Heart, ListMusic, Clock, Plus, Play } from 'lucide-vue-next'
+import { Heart, ListMusic, Clock, Plus, Play, Trash2 } from 'lucide-vue-next'
 import type { Track } from '@/entities/track'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
@@ -44,6 +44,16 @@ async function newPlaylist(): Promise<void> {
     lib.createPlaylist(name)
     ui.toast('Playlist creada')
   }
+}
+async function clearHistory(): Promise<void> {
+  const ok = await ui.confirmAction('¿Borrar todo el historial?', {
+    message: 'Se eliminarán las reproducciones recientes de tu biblioteca.',
+    confirmLabel: 'Borrar historial',
+    danger: true,
+  })
+  if (!ok) return
+  lib.clearHistory()
+  ui.toast('Historial borrado')
 }
 </script>
 
@@ -123,7 +133,7 @@ async function newPlaylist(): Promise<void> {
       </div>
       <ul v-if="lib.favorites.length" class="list">
         <li v-for="(t, i) in lib.favorites" :key="t.id">
-          <TrackRow :track="t" :index="i" show-more @select="play(lib.favorites, i)" @more="ui.openAddToPlaylist(t)" />
+          <TrackRow :track="t" :index="i" show-more @select="play(lib.favorites, i)" @more="ui.openAddToPlaylist(t, { kind: 'favorites' })" />
         </li>
       </ul>
       <EmptyState
@@ -136,9 +146,18 @@ async function newPlaylist(): Promise<void> {
 
     <!-- Historial -->
     <template v-else>
+      <header v-if="lib.history.length" class="history-head">
+        <div>
+          <h2 class="history-title">Historial de reproducciones</h2>
+          <p class="history-count">{{ lib.history.length }} canciones recientes</p>
+        </div>
+        <button class="clear-history" @click="clearHistory">
+          <Trash2 :size="16" /> Borrar
+        </button>
+      </header>
       <ul v-if="lib.history.length" class="list">
         <li v-for="(t, i) in lib.history" :key="t.id">
-          <TrackRow :track="t" show-more @select="play(lib.history, i)" @more="ui.openAddToPlaylist(t)" />
+          <TrackRow :track="t" show-more @select="play(lib.history, i)" @more="ui.openAddToPlaylist(t, { kind: 'history' })" />
         </li>
       </ul>
       <EmptyState
@@ -158,17 +177,18 @@ async function newPlaylist(): Promise<void> {
   justify-content: space-between;
 }
 .tabs {
-  margin: var(--space-4) calc(-1 * var(--space-4)) var(--space-5);
+  margin: var(--space-5) calc(-1 * var(--space-4)) var(--space-6);
 }
 .liked {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 132px;
-  padding: var(--space-5);
+  min-height: 148px;
+  padding: var(--space-6);
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, #14774d 0%, #3dd68c 60%, #b8f5d6 130%);
+  background: radial-gradient(circle at 88% 12%, rgba(101,223,155,.34), transparent 48%), linear-gradient(135deg, #244b3a, #182823 80%);
+  border: 1px solid rgba(155,242,186,.17);
   color: #fff;
   cursor: pointer;
   box-shadow: var(--shadow-1);
@@ -179,9 +199,9 @@ async function newPlaylist(): Promise<void> {
 }
 .liked-t {
   margin: 0;
-  font-size: 26px;
+  font-size: 27px;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.04em;
 }
 .liked-s {
   margin: 2px 0 0;
@@ -189,27 +209,30 @@ async function newPlaylist(): Promise<void> {
   opacity: 0.9;
 }
 .liked .play-fab {
-  background: #fff;
-  color: #0a0a0c;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .pl-grid {
   list-style: none;
   margin: var(--space-4) 0 0;
   padding: 0;
   display: grid;
-  gap: 2px;
+  gap: 5px;
 }
 .pl {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
   cursor: pointer;
   transition: background 0.12s;
 }
 .pl:hover {
-  background: var(--surface);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 .pl-meta {
   flex: 1;
@@ -236,6 +259,44 @@ async function newPlaylist(): Promise<void> {
 .count {
   font-size: 14px;
   color: var(--text-muted);
+}
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.history-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -.02em;
+}
+.history-count {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.clear-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 700;
+  transition: background .15s ease, transform .15s ease;
+}
+.clear-history:hover {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+}
+.clear-history:active {
+  transform: scale(.96);
 }
 
 /* Desktop: playlists como tarjetas (Spotify / Apple Music) */

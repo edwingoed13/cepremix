@@ -5,7 +5,7 @@ import { useLibraryStore } from '@/features/library/library.store'
 import { useRoomStore } from '@/features/rooms/room.store'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { useAuthStore } from '@/features/auth/auth.store'
-import { colorFor, initials } from '@/shared/lib/identity'
+import UserAvatar from './UserAvatar.vue'
 import PlaylistCover from './PlaylistCover.vue'
 import EqBars from './EqBars.vue'
 
@@ -101,7 +101,7 @@ async function newPlaylist(): Promise<void> {
       </RouterLink>
 
       <RouterLink v-if="auth.user" to="/settings" class="me-row" active-class="me-row--active">
-        <span class="me-av" :style="{ background: colorFor(auth.uid) }">{{ initials(auth.displayName) }}</span>
+        <UserAvatar :uid="auth.uid" :name="auth.displayName" :avatar-style="auth.user.avatar_style" :size="36" />
         <span class="meta">
           <span class="name">{{ auth.displayName }}</span>
           <span class="sub">Perfil y ajustes</span>
@@ -124,23 +124,24 @@ async function newPlaylist(): Promise<void> {
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) 0 var(--space-2) var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-3) 0 var(--space-3) var(--space-3);
   background: var(--bg);
 }
 .panel {
   background: var(--bg-elev);
-  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-radius: 18px;
   padding: var(--space-3);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-5);
   font-size: 19px;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.045em;
   color: var(--text);
   text-decoration: none;
 }
@@ -170,7 +171,9 @@ async function newPlaylist(): Promise<void> {
 }
 .link--active {
   color: var(--text);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
+.link--active svg { color: var(--accent); }
 .lib {
   flex: 1;
   min-height: 0;

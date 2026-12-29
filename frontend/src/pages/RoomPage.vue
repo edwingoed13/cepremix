@@ -339,15 +339,15 @@ async function unlock(): Promise<void> {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(36px) saturate(1.5);
+  filter: blur(52px) saturate(.9);
   transform: scale(1.3);
-  opacity: 0.85;
+  opacity: 0.52;
 }
 .hero-scrim {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.15), var(--bg));
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.38), var(--bg));
 }
 .hero-inner {
   padding: calc(env(safe-area-inset-top) + var(--space-3)) var(--space-4) var(--space-5);
@@ -387,7 +387,7 @@ async function unlock(): Promise<void> {
   font-size: 34px;
   line-height: 1.05;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.045em;
   color: #fff;
   overflow-wrap: anywhere;
 }
@@ -454,7 +454,7 @@ async function unlock(): Promise<void> {
   height: 76px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   overflow: hidden;
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
@@ -502,7 +502,7 @@ async function unlock(): Promise<void> {
 }
 .fill {
   height: 100%;
-  background: var(--text);
+  background: var(--accent);
   transition: width 1s linear;
 }
 .times {

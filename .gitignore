@@ -113,3 +113,11 @@ cepremix.db*
 
 # Registros del servidor de oficina
 logs/
+deploy/tvbox/.txcmd
+
+# Trabajo ajeno al proyecto de audio (telefono Android)
+/phone_rom/
+/phone_theme/
+
+# Paquetes generados del frontend; el codigo fuente si se versiona
+/frontend/cepremix-production-*.zip

@@ -6,21 +6,161 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0A0A0C" />
+    <meta name="theme-color" content="#0B0D0E" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>CEPREMIX · Reproductor colaborativo</title>
+    <!-- Tema guardado ANTES de pintar: la pantalla de carga ya sale clara u oscura -->
+    <script>
+      try {
+        if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'
+      } catch (e) {}
+    </script>
+    <!-- Pantalla de carga: CSS en línea para que aparezca al instante, sin esperar al JS -->
+    <style>
+      #splash {
+        --sp-bg: #0b0d0e;
+        --sp-tile: #17171c;
+        --sp-text: #f6f7f6;
+        --sp-muted: #78827d;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at 50% 42%, rgba(61, 214, 140, 0.1), transparent 55%), var(--sp-bg);
+        font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        transition: opacity 0.45s ease, visibility 0.45s ease;
+      }
+      [data-theme='light'] #splash {
+        --sp-bg: #ffffff;
+        --sp-tile: #f2f2f5;
+        --sp-text: #111114;
+        --sp-muted: #8e8e98;
+      }
+      #splash.out {
+        opacity: 0;
+        visibility: hidden;
+      }
+      #splash.out .sp-box {
+        transform: scale(1.06);
+      }
+      .sp-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 22px;
+        transition: transform 0.45s ease;
+      }
+      .sp-logo {
+        position: relative;
+        width: 104px;
+        height: 104px;
+        display: grid;
+        place-items: center;
+        border-radius: 28px;
+        background: var(--sp-tile);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+        animation: sp-float 2.6s ease-in-out infinite;
+      }
+      /* halo que respira detrás del logo */
+      .sp-logo::before {
+        content: '';
+        position: absolute;
+        inset: -14px;
+        border-radius: 38px;
+        background: radial-gradient(circle, rgba(61, 214, 140, 0.35), transparent 70%);
+        filter: blur(8px);
+        z-index: -1;
+        animation: sp-glow 2.6s ease-in-out infinite;
+      }
+      /* la nota se "dibuja" sola */
+      .sp-logo svg path,
+      .sp-logo svg circle {
+        stroke-dasharray: 60;
+        stroke-dashoffset: 60;
+        animation: sp-draw 0.55s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+      }
+      .sp-logo svg circle {
+        animation-delay: 0.15s;
+      }
+      .sp-logo svg circle + circle {
+        animation-delay: 0.25s;
+      }
+      .sp-name {
+        margin: 0;
+        color: var(--sp-text);
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        opacity: 0;
+        animation: sp-in 0.45s 0.1s ease forwards;
+      }
+      /* ecualizador: barras que bailan */
+      .sp-eq {
+        display: flex;
+        align-items: flex-end;
+        gap: 5px;
+        height: 22px;
+        opacity: 0;
+        animation: sp-in 0.4s 0.25s ease forwards;
+      }
+      .sp-eq i {
+        width: 5px;
+        height: 100%;
+        border-radius: 3px;
+        background: #3dd68c;
+        transform-origin: bottom;
+        animation: sp-bar 1s ease-in-out infinite;
+      }
+      .sp-eq i:nth-child(2) { animation-delay: -0.8s; }
+      .sp-eq i:nth-child(3) { animation-delay: -0.55s; }
+      .sp-eq i:nth-child(4) { animation-delay: -0.3s; }
+      .sp-eq i:nth-child(5) { animation-delay: -0.65s; }
+      .sp-tag {
+        margin: -8px 0 0;
+        color: var(--sp-muted);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        opacity: 0;
+        animation: sp-in 0.45s 0.18s ease forwards;
+      }
+      @keyframes sp-draw { to { stroke-dashoffset: 0; } }
+      @keyframes sp-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @keyframes sp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+      @keyframes sp-glow { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.06); } }
+      @keyframes sp-bar { 0%, 100% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } }
+      @media (prefers-reduced-motion: reduce) {
+        #splash *, #splash *::before { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <!-- API del reproductor de YouTube (motor de audio en modo híbrido) -->
-    <script src="https://www.youtube.com/iframe_api"></script>
+    <!-- API del reproductor de YouTube (motor de audio en modo híbrido).
+         async: no bloquea el primer pintado; YouTubeEngine espera a onYouTubeIframeAPIReady. -->
+    <script async src="https://www.youtube.com/iframe_api"></script>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Cargando CEPREMIX">
+      <div class="sp-box">
+        <div class="sp-logo">
+          <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#3dd68c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+        </div>
+        <p class="sp-name">CEPREMIX</p>
+        <p class="sp-tag">ESCUCHA · DESCUBRE · COMPARTE</p>
+        <div class="sp-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

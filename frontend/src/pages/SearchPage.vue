@@ -3,11 +3,12 @@ import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { refDebounced, useLocalStorage } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
-import { Search, ServerCrash, X, Play, Pause, Clock } from 'lucide-vue-next'
+import { Search, ServerCrash, X, Play, Pause, Clock, UserRound } from 'lucide-vue-next'
 import type { Track } from '@/entities/track'
 import TrackRow from '@/shared/ui/TrackRow.vue'
+import AlbumCard from '@/shared/ui/AlbumCard.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
-import { searchTracks } from '@/features/search/search.api'
+import { searchAll, albumTypeLabel, type MusicAlbum } from '@/features/search/search.api'
 import { GENRES, MOODS } from '@/features/search/browse'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useRoomStore } from '@/features/rooms/room.store'
@@ -31,6 +32,8 @@ const recent = useLocalStorage<string[]>('search:recent', [])
 const onSearch = (): boolean => route.name === 'search'
 watch(term, (t) => {
   if (onSearch()) void router.replace({ query: t ? { q: t } : {} })
+  showAllSongs.value = false
+  showAllVideos.value = false
 })
 // Chips/géneros de otras pantallas cambian ?q= mientras esta página está montada
 watch(
@@ -43,22 +46,45 @@ watch(
 )
 
 const { data: results, isFetching, isError } = useQuery({
-  queryKey: ['search', term],
-  queryFn: () => searchTracks(term.value),
+  queryKey: ['search-all', term],
+  queryFn: () => searchAll(term.value),
   enabled: hasQuery,
-  staleTime: 60_000,
+  staleTime: 5 * 60_000,
 })
 
-const top = computed<Track | null>(() => results.value?.[0] ?? null)
-const songs = computed(() => results.value ?? [])
-const topIsCurrent = computed(() => !!top.value && player.current?.id === top.value.id)
+const SONGS_PREVIEW = 6
+const VIDEOS_PREVIEW = 5
+const showAllSongs = ref(false)
+const showAllVideos = ref(false)
+
+const top = computed(() => results.value?.top ?? null)
+const songs = computed(() => results.value?.songs ?? [])
+const videos = computed(() => results.value?.videos ?? [])
+const mixes = computed(() => results.value?.mixes ?? [])
+const albums = computed(() => results.value?.albums ?? [])
+const artists = computed(() => results.value?.artists ?? [])
+const visibleSongs = computed(() => (showAllSongs.value ? songs.value : songs.value.slice(0, SONGS_PREVIEW)))
+const visibleVideos = computed(() => (showAllVideos.value ? videos.value : videos.value.slice(0, VIDEOS_PREVIEW)))
+const hasAny = computed(
+  () => !!top.value || songs.value.length + videos.value.length + albums.value.length + artists.value.length > 0,
+)
+
+/** Canciones que "pertenecen" al mejor resultado: lo que suena al darle ▶ */
+const topQueue = computed<Track[]>(() => {
+  const t = top.value
+  if (!t) return songs.value
+  if (t.type === 'song') return [t.track, ...songs.value.filter((s) => s.id !== t.track.id)]
+  const name = (t.type === 'artist' ? t.artist.name : t.album.artist).toLowerCase()
+  const own = songs.value.filter((s) => s.artist.toLowerCase().includes(name))
+  return own.length ? own : songs.value
+})
+const topIsCurrent = computed(() => !!player.current && topQueue.value.some((t) => t.id === player.current?.id))
 
 function remember(t: string): void {
   recent.value = [t, ...recent.value.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 8)
 }
 
-function pick(i: number): void {
-  const list = songs.value
+function playFrom(list: Track[], i: number): void {
   const t = list[i]
   if (!t) return
   remember(term.value)
@@ -68,7 +94,20 @@ function pick(i: number): void {
 
 function playTop(): void {
   if (topIsCurrent.value) player.toggle()
-  else pick(0)
+  else playFrom(topQueue.value, 0)
+}
+
+function openTop(): void {
+  const t = top.value
+  if (!t) return
+  if (t.type === 'album') openAlbum(t.album)
+  else if (t.type === 'artist') browse(t.artist.name)
+  else playTop()
+}
+
+function openAlbum(a: MusicAlbum): void {
+  remember(term.value)
+  void router.push({ name: 'album', params: { id: a.id } })
 }
 
 function browse(query: string): void {
@@ -101,7 +140,7 @@ function browse(query: string): void {
 
     <!-- Resultados -->
     <template v-if="hasQuery">
-      <div v-if="isFetching && !songs.length" class="results">
+      <div v-if="isFetching && !hasAny" class="results">
         <div class="skel sk-top" />
         <div class="sk-list">
           <div v-for="n in 5" :key="n" class="skel sk-row" />
@@ -113,27 +152,101 @@ function browse(query: string): void {
         title="No se pudo buscar"
         hint="¿Está corriendo el backend en :8000?"
       />
-      <div v-else-if="top" class="results">
-        <section class="top-col">
-          <h2 class="col-h">Mejor resultado</h2>
-          <div class="top" :class="{ current: topIsCurrent }" role="button" tabindex="0" @click="playTop" @keydown.enter="playTop">
-            <img class="top-art" :src="top.thumbnail" alt="" />
-            <p class="top-t">{{ top.title }}</p>
-            <p class="top-a"><span class="pill">Canción</span> {{ top.artist }}</p>
-            <button class="play-fab top-fab" :aria-label="topIsCurrent && player.isPlaying ? 'Pausar' : 'Reproducir'" @click.stop="playTop">
-              <component :is="topIsCurrent && player.isPlaying ? Pause : Play" :size="22" fill="currentColor" />
+      <template v-else-if="hasAny">
+        <div class="results">
+          <!-- Mejor resultado -->
+          <section v-if="top" class="top-col">
+            <h2 class="col-h">Mejor resultado</h2>
+            <div class="top" :class="{ current: topIsCurrent }" role="button" tabindex="0" @click="openTop" @keydown.enter="openTop">
+              <template v-if="top.type === 'artist'">
+                <span class="top-art round">
+                  <img v-if="top.artist.thumbnail" :src="top.artist.thumbnail" alt="" />
+                  <UserRound v-else :size="48" />
+                </span>
+                <p class="top-t">{{ top.artist.name }}</p>
+                <p class="top-a"><span class="pill">Artista</span></p>
+              </template>
+              <template v-else-if="top.type === 'album'">
+                <img class="top-art" :src="top.album.cover ?? ''" alt="" />
+                <p class="top-t">{{ top.album.title }}</p>
+                <p class="top-a"><span class="pill">{{ albumTypeLabel(top.album.type) }}</span> {{ top.album.artist }}</p>
+              </template>
+              <template v-else>
+                <img class="top-art" :src="top.track.thumbnail" alt="" />
+                <p class="top-t">{{ top.track.title }}</p>
+                <p class="top-a"><span class="pill">Canción</span> {{ top.track.artist }}</p>
+              </template>
+              <button
+                v-if="topQueue.length"
+                class="play-fab top-fab"
+                :aria-label="topIsCurrent && player.isPlaying ? 'Pausar' : 'Reproducir'"
+                @click.stop="playTop"
+              >
+                <component :is="topIsCurrent && player.isPlaying ? Pause : Play" :size="22" fill="currentColor" />
+              </button>
+            </div>
+          </section>
+
+          <!-- Canciones -->
+          <section v-if="songs.length" class="songs-col">
+            <h2 class="col-h">Canciones</h2>
+            <ul class="list">
+              <li v-for="(t, i) in visibleSongs" :key="t.id">
+                <TrackRow :track="t" dense show-more @select="playFrom(songs, i)" @more="ui.openAddToPlaylist(t)" />
+              </li>
+            </ul>
+            <button v-if="songs.length > SONGS_PREVIEW" class="sec-link more-link" @click="showAllSongs = !showAllSongs">
+              {{ showAllSongs ? 'Ver menos' : `Ver las ${songs.length}` }}
+            </button>
+          </section>
+        </div>
+
+        <!-- Álbumes -->
+        <section v-if="albums.length" class="block">
+          <div class="sec-head"><h2>Álbumes</h2></div>
+          <div class="hscroll">
+            <AlbumCard v-for="a in albums" :key="a.id" :album="a" @select="openAlbum(a)" />
+          </div>
+        </section>
+
+        <!-- Artistas -->
+        <section v-if="artists.length" class="block">
+          <div class="sec-head"><h2>Artistas</h2></div>
+          <div class="hscroll">
+            <button v-for="a in artists" :key="a.id" class="artist" :title="a.name" @click="browse(a.name)">
+              <span class="artist-img">
+                <img v-if="a.thumbnail" :src="a.thumbnail" alt="" loading="lazy" />
+                <UserRound v-else :size="40" />
+              </span>
+              <span class="artist-n">{{ a.name }}</span>
+              <span class="artist-k">Artista</span>
             </button>
           </div>
         </section>
-        <section class="songs-col">
-          <h2 class="col-h">Canciones</h2>
+
+        <!-- Videos -->
+        <section v-if="videos.length" class="block">
+          <div class="sec-head"><h2>Videos</h2></div>
           <ul class="list">
-            <li v-for="(t, i) in songs.slice(1)" :key="t.id">
-              <TrackRow :track="t" show-more @select="pick(i + 1)" @more="ui.openAddToPlaylist(t)" />
+            <li v-for="(t, i) in visibleVideos" :key="t.id">
+              <TrackRow :track="t" dense show-more @select="playFrom(videos, i)" @more="ui.openAddToPlaylist(t)" />
+            </li>
+          </ul>
+          <button v-if="videos.length > VIDEOS_PREVIEW" class="sec-link more-link" @click="showAllVideos = !showAllVideos">
+            {{ showAllVideos ? 'Ver menos' : `Ver los ${videos.length}` }}
+          </button>
+        </section>
+
+        <!-- Mixes (videos largos) -->
+        <section v-if="mixes.length" class="block">
+          <div class="sec-head"><h2>Mixes y recopilaciones</h2></div>
+          <ul class="list">
+            <li v-for="(t, i) in mixes" :key="t.id">
+              <TrackRow :track="t" dense show-more @select="playFrom(mixes, i)" @more="ui.openAddToPlaylist(t)" />
             </li>
           </ul>
         </section>
-      </div>
+      </template>
       <EmptyState v-else :icon="Search" title="Sin resultados" hint="Prueba con otro término" />
     </template>
 
@@ -189,22 +302,23 @@ function browse(query: string): void {
   background: linear-gradient(var(--page-bg) 70%, transparent);
 }
 .searchbox {
-  height: 50px;
-  background: var(--text);
-  color: var(--bg);
-  border-radius: var(--radius-sm);
+  height: 54px;
+  background: var(--surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
 }
 .searchbox:focus-within {
-  background: var(--text);
-  border-color: transparent;
-  box-shadow: 0 0 0 2px var(--accent);
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .searchbox input {
-  color: var(--bg);
+  color: var(--text);
   font-weight: 500;
 }
 .searchbox input::placeholder {
-  color: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--text-subtle);
 }
 /* Quitar la X nativa (usamos la propia) */
 .searchbox input::-webkit-search-cancel-button {
@@ -215,7 +329,7 @@ function browse(query: string): void {
   place-items: center;
   background: none;
   border: 0;
-  color: var(--bg);
+  color: var(--text-muted);
   padding: 4px;
 }
 .ctx {
@@ -247,7 +361,8 @@ function browse(query: string): void {
   position: relative;
   padding: var(--space-5);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: linear-gradient(135deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
   cursor: pointer;
   transition: background 0.2s;
 }
@@ -255,11 +370,24 @@ function browse(query: string): void {
   background: var(--surface-2);
 }
 .top-art {
+  display: grid;
+  place-items: center;
   width: 104px;
   height: 104px;
   border-radius: var(--radius-sm);
   object-fit: cover;
+  overflow: hidden;
+  background: var(--surface-3);
+  color: var(--text-subtle);
   box-shadow: var(--shadow-2);
+}
+.top-art.round {
+  border-radius: 50%;
+}
+.top-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .top-t {
   margin: var(--space-4) 0 0;
@@ -297,6 +425,60 @@ function browse(query: string): void {
   right: var(--space-5);
   bottom: var(--space-5);
 }
+.more-link {
+  margin: var(--space-2) 0 0 var(--space-2);
+}
+.block {
+  margin-top: var(--space-8);
+}
+/* Artistas: círculos (Spotify) */
+.artist {
+  flex-shrink: 0;
+  width: 136px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.artist:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.artist-img {
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text-subtle);
+  box-shadow: var(--shadow-1);
+}
+.artist-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.artist-n {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artist-k {
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .sk-top {
   height: 240px;
   border-radius: var(--radius-lg);
@@ -315,13 +497,13 @@ function browse(query: string): void {
 .genre {
   position: relative;
   overflow: hidden;
-  height: 96px;
-  padding: var(--space-3);
-  border: 0;
-  border-radius: var(--radius);
+  height: 104px;
+  padding: var(--space-4);
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: var(--radius-lg);
   color: #fff;
   text-align: left;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.01em;
   transition: transform 0.15s;
@@ -329,6 +511,12 @@ function browse(query: string): void {
 .genre span {
   position: relative;
   z-index: 1;
+}
+.genre::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(130deg, rgba(0,0,0,.2), rgba(0,0,0,.38));
 }
 .genre:active {
   transform: scale(0.97);
@@ -340,7 +528,7 @@ function browse(query: string): void {
   width: 64px;
   height: 64px;
   border-radius: var(--radius-sm);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.05));
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.23), rgba(255, 255, 255, 0.03));
   box-shadow: var(--shadow-1);
   transform: rotate(25deg);
 }
@@ -357,12 +545,15 @@ function browse(query: string): void {
     max-width: 560px;
   }
   .results {
-    grid-template-columns: minmax(320px, 2fr) 3fr;
+    grid-template-columns: minmax(300px, 2fr) 3fr;
     align-items: start;
   }
-  .top-col {
-    position: sticky;
-    top: 72px;
+  .artist {
+    width: 164px;
+  }
+  .artist-img {
+    width: 148px;
+    height: 148px;
   }
   .genres {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

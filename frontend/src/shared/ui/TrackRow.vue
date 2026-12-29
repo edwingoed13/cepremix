@@ -67,8 +67,8 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  padding: 6px var(--space-2);
-  border-radius: var(--radius-sm);
+  padding: 8px var(--space-2);
+  border-radius: var(--radius);
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -95,7 +95,7 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
   flex-shrink: 0;
   width: 48px;
   height: 48px;
-  border-radius: var(--radius-xs);
+  border-radius: 9px;
   overflow: hidden;
 }
 .dense .art-wrap {
@@ -105,7 +105,7 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
 .art {
   width: 100%;
   height: 100%;
-  border-radius: var(--radius-xs);
+  border-radius: 9px;
   object-fit: cover;
   background: var(--surface-2);
 }
@@ -124,7 +124,7 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
 .title {
   margin: 0;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
   /* Títulos largos: hasta 2 líneas en vez de cortarse en una */
   display: -webkit-box;

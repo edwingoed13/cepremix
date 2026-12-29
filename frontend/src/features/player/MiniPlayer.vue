@@ -44,9 +44,9 @@ const room = useRoomStore()
 <style scoped>
 .mini {
   position: fixed;
-  left: var(--space-2);
-  right: var(--space-2);
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 2px);
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 9px);
   z-index: 45;
   display: flex;
   align-items: center;
@@ -54,11 +54,11 @@ const room = useRoomStore()
   height: var(--mini-h);
   padding: 0 var(--space-2) 0 var(--space-2);
   /* Cápsula de vidrio teñida con el color de la carátula */
-  background: color-mix(in srgb, var(--ambient) 32%, var(--glass));
+  background: color-mix(in srgb, var(--ambient) 22%, var(--glass));
   backdrop-filter: blur(24px) saturate(1.6);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
   box-shadow: var(--shadow-2);
   overflow: hidden;
   transition: background 0.8s ease;
@@ -69,7 +69,7 @@ const room = useRoomStore()
 .art {
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-xs);
+  border-radius: 9px;
   object-fit: cover;
   flex-shrink: 0;
   box-shadow: var(--shadow-1);

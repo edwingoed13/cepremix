@@ -797,6 +797,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Music Realtime FastAPI", lifespan=lifespan)
 accounts.init_db()
 app.include_router(accounts.router)  # /api/auth/*, /api/me/library (antes del catch-all del SPA)
+import music  # búsqueda estilo Spotify con YouTube Music: /api/music/search, /api/music/album/{id}
+app.include_router(music.router)
 
 def _is_proxied(request: Request) -> bool:
     """True si la petición llegó por un proxy (Cloudflare Tunnel = desde internet).
@@ -1361,6 +1363,8 @@ async def _get_audio_source(video_id: str) -> Dict[str, Any]:
 # LRU por tamaño: AUDIO_CACHE_MAX_MB (0 = desactivada). Carpeta: media/audio (ignorada en git).
 AUDIO_CACHE_DIR = os.path.join(MEDIA_DIR, "audio")
 AUDIO_CACHE_MAX_BYTES = int(os.getenv("AUDIO_CACHE_MAX_MB", "4000")) * 1024 * 1024
+# Tope por canción: ~20 MB son ~20 min de audio. Lo más largo (mixes de horas) no se guarda.
+AUDIO_CACHE_MAX_FILE_BYTES = int(os.getenv("AUDIO_CACHE_MAX_FILE_MB", "20")) * 1024 * 1024
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 _VIDEO_ID_RE = re.compile(r"^[\w-]{11}$")
 _AUDIO_MIME = {"m4a": "audio/mp4", "mp4": "audio/mp4", "webm": "audio/webm"}
@@ -1420,6 +1424,10 @@ async def _download_audio_to_cache(video_id: str) -> None:
                             break
                         cr = r.headers.get("content-range", "")  # "bytes 0-1048575/2804967"
                         total = int(cr.rsplit("/", 1)[1]) if "/" in cr and not cr.endswith("*") else start + len(r.content)
+                        if total > AUDIO_CACHE_MAX_FILE_BYTES:
+                            # Mixes / discos completos (cientos de MB): se escuchan por streaming, no se guardan
+                            print(f"[AUDIO-CACHE] {video_id} no se guarda: {total // 1048576} MB > límite por archivo")
+                            return
                         f.write(r.content)
                         start += len(r.content)
             os.replace(tmp, final)
@@ -2170,10 +2178,14 @@ async def spa(full_path: str):
     # Archivo real del build (assets, favicon, manifest, sw...), con anti path-traversal
     if full_path and target.startswith(base + os.sep) and os.path.isfile(target):
         ext = os.path.splitext(target)[1].lower()
-        return FileResponse(target, media_type=_SPA_CT.get(ext))
+        headers = {"Cache-Control": "no-store"} if full_path == "sw.js" else None
+        return FileResponse(target, media_type=_SPA_CT.get(ext), headers=headers)
+    # Un modulo antiguo no debe recibir index.html como si fuera JavaScript.
+    if full_path.startswith("assets/") or full_path in ("sw.js", "manifest.webmanifest"):
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
     # Resto de rutas -> index.html del SPA (o el monolito viejo si aún no hay build)
     idx = os.path.join(DIST_DIR, "index.html")
-    return FileResponse(idx if os.path.isfile(idx) else "index.html")
+    return FileResponse(idx if os.path.isfile(idx) else "index.html", headers={"Cache-Control": "no-store"})
 
 
 # -------- Arranque --------

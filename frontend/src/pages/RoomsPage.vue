@@ -72,8 +72,9 @@ const quietRooms = computed(() => (rooms.value ?? []).filter((r) => r.listeners 
 
 <style scoped>
 .actions {
-  margin-top: var(--space-4);
+  margin-top: var(--space-5);
 }
+.actions .btn { min-height: 44px; }
 .sec-head h2 {
   display: inline-flex;
   align-items: center;

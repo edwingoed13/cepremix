@@ -265,7 +265,7 @@ function onTouchEnd(): void {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: color-mix(in srgb, var(--ambient) 55%, #000);
+  background: color-mix(in srgb, var(--ambient) 27%, #101516);
 }
 .blob {
   position: absolute;
@@ -273,8 +273,8 @@ function onTouchEnd(): void {
   height: 130vmax;
   object-fit: cover;
   border-radius: 50%;
-  filter: blur(70px) saturate(1.6);
-  opacity: 0.8;
+  filter: blur(110px) saturate(.85);
+  opacity: 0.34;
 }
 .b1 {
   top: -45vmax;
@@ -300,7 +300,7 @@ function onTouchEnd(): void {
 .scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.5));
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.58));
 }
 
 /* ---- Contenido ---- */
@@ -386,10 +386,10 @@ function onTouchEnd(): void {
   width: min(84vw, 360px, 100%);
   max-height: 100%;
   aspect-ratio: 1;
-  border-radius: var(--radius-lg);
+  border-radius: 18px;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.3);
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.4);
   transition:
     transform 0.55s var(--ease-spring),
     box-shadow 0.55s ease;
@@ -401,7 +401,7 @@ function onTouchEnd(): void {
   object-fit: cover;
 }
 .art.paused {
-  transform: scale(0.84);
+  transform: scale(0.94);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
 }
 .info {
@@ -416,8 +416,8 @@ function onTouchEnd(): void {
 .title {
   margin: 0;
   font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: 750;
+  letter-spacing: -0.035em;
 }
 .artist {
   margin: 4px 0 0;
@@ -453,11 +453,11 @@ function onTouchEnd(): void {
   height: 56px;
 }
 .play {
-  background: #fff;
-  color: #000;
+  background: var(--accent);
+  color: var(--accent-ink);
   border: 0;
-  width: 72px;
-  height: 72px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   display: grid;
   place-items: center;

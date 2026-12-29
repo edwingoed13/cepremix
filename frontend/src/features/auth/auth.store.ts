@@ -7,6 +7,7 @@ export interface User {
   id: string
   username: string
   display_name: string
+  avatar_style?: string
 }
 interface AuthResponse {
   token: string
@@ -14,9 +15,8 @@ interface AuthResponse {
 }
 
 /**
- * Sesión del usuario. Sin cuenta se puede seguir usando la app (identidad anónima del
- * dispositivo); con cuenta, playlists/favoritos/historial viven en el servidor y el
- * nombre aparece en las salas.
+ * Sesión requerida para entrar a la app. La cuenta sincroniza playlists, favoritos e
+ * historial con el servidor y muestra el nombre del usuario en las salas.
  */
 const USER_KEY = 'auth:user'
 
@@ -92,6 +92,15 @@ export const useAuthStore = defineStore('auth', () => {
     )
   }
 
+  async function updateProfile(display_name: string, avatar_style: string): Promise<void> {
+    const res = await apiFetch<{ user: User }>('/api/me/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ display_name, avatar_style }),
+    })
+    user.value = res.user
+    localStorage.setItem(USER_KEY, JSON.stringify(res.user))
+  }
+
   async function logout(): Promise<void> {
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' })
@@ -101,5 +110,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
-  return { user, token, ready, isLoggedIn, uid, displayName, init, login, register, logout }
+  return { user, token, ready, isLoggedIn, uid, displayName, init, login, register, updateProfile, logout }
 })

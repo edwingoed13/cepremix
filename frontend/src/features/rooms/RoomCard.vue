@@ -50,7 +50,7 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
 
 <style scoped>
 .rc {
-  --w: 172px;
+  --w: 156px;
   flex: 0 0 auto;
   width: var(--w);
   display: flex;
@@ -73,9 +73,10 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: var(--shadow-1);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 9px 25px rgba(0,0,0,.16);
 }
 .mine .cover {
   box-shadow:
@@ -93,7 +94,7 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
 .shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.05) 55%);
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.84), rgba(0, 0, 0, 0.05) 65%);
 }
 .badges {
   position: absolute;
@@ -134,7 +135,7 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   right: 12px;
   bottom: 10px;
   color: #fff;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1.15;
@@ -192,6 +193,11 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
 .rc--new:hover {
   border-color: var(--accent);
   color: var(--text);
+}
+@media (max-width: 639px) {
+  .cover-name { font-size: 15px; }
+  .rc--new.fluid { min-height: 0; }
+  .new-s { font-size: 11px; }
 }
 .plus {
   display: grid;

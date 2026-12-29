@@ -224,11 +224,20 @@ export const useLibraryStore = defineStore('library', () => {
     if (i >= 0) favorites.value.splice(i, 1)
     else favorites.value.unshift(track)
   }
+  function removeFromFavorites(trackId: string): void {
+    favorites.value = favorites.value.filter((t) => t.id !== trackId)
+  }
 
   function addToHistory(track: Track): void {
     const rest = history.value.filter((t) => t.id !== track.id)
     rest.unshift(track)
     history.value = rest.slice(0, HISTORY_LIMIT)
+  }
+  function removeFromHistory(trackId: string): void {
+    history.value = history.value.filter((t) => t.id !== trackId)
+  }
+  function clearHistory(): void {
+    history.value = []
   }
 
   function createPlaylist(name: string): Playlist {
@@ -239,6 +248,14 @@ export const useLibraryStore = defineStore('library', () => {
   }
   function deletePlaylist(id: string): void {
     playlists.value = playlists.value.filter((p) => p.id !== id)
+  }
+  function renamePlaylist(id: string, name: string): boolean {
+    const playlist = playlists.value.find((p) => p.id === id)
+    const nextName = name.trim()
+    if (!playlist || !nextName || nextName.length > 50) return false
+    playlist.name = nextName
+    playlist.updatedAt = Date.now()
+    return true
   }
   function getPlaylist(id: string): Playlist | undefined {
     return playlists.value.find((p) => p.id === id)
@@ -273,9 +290,13 @@ export const useLibraryStore = defineStore('library', () => {
     playlists,
     isFavorite,
     toggleFavorite,
+    removeFromFavorites,
     addToHistory,
+    removeFromHistory,
+    clearHistory,
     createPlaylist,
     deletePlaylist,
+    renamePlaylist,
     getPlaylist,
     addTrackToPlaylist,
     removeTrackFromPlaylist,

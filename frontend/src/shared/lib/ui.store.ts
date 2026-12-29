@@ -18,6 +18,12 @@ interface PromptRequest {
   resolve: (value: string | null) => void
 }
 
+export type TrackActionContext =
+  | { kind: 'default' }
+  | { kind: 'favorites' }
+  | { kind: 'history' }
+  | { kind: 'playlist'; playlistId: string }
+
 /** Estado de UI global: toasts y hojas (sheets) — reemplaza alert()/prompt(). */
 export const useUiStore = defineStore('ui', () => {
   const toasts = ref<Toast[]>([])
@@ -63,11 +69,14 @@ export const useUiStore = defineStore('ui', () => {
 
   // Hoja "añadir a playlist"
   const addTarget = ref<Track | null>(null)
-  function openAddToPlaylist(track: Track): void {
+  const addContext = ref<TrackActionContext>({ kind: 'default' })
+  function openAddToPlaylist(track: Track, context: TrackActionContext = { kind: 'default' }): void {
     addTarget.value = track
+    addContext.value = context
   }
   function closeAddToPlaylist(): void {
     addTarget.value = null
+    addContext.value = { kind: 'default' }
   }
 
   return {
@@ -78,6 +87,7 @@ export const useUiStore = defineStore('ui', () => {
     confirmAction,
     resolvePrompt,
     addTarget,
+    addContext,
     openAddToPlaylist,
     closeAddToPlaylist,
   }

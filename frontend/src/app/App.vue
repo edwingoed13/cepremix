@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
-import { useAuthStore } from '@/features/auth/auth.store'
 import BottomTabBar from '@/shared/ui/BottomTabBar.vue'
 import Sidebar from '@/shared/ui/Sidebar.vue'
 import MiniPlayer from '@/features/player/MiniPlayer.vue'
@@ -14,17 +13,29 @@ import AppToast from '@/shared/ui/AppToast.vue'
 import PromptSheet from '@/shared/ui/PromptSheet.vue'
 import AddToPlaylistSheet from '@/features/library/AddToPlaylistSheet.vue'
 import { useAmbientColor } from '@/features/player/ambient'
+import { hideSplash } from '@/shared/lib/splash'
 
 const player = usePlayerStore()
-void useAuthStore().init() // valida la sesión guardada (si hay)
 useLibraryStore() // activa el seguimiento de historial desde el arranque
 useAmbientColor() // tiñe la UI con el color de la carátula que suena
 const isDesktop = useMediaQuery('(min-width: 1024px)')
-onMounted(() => player.init('yt-player'))
+const route = useRoute()
+const router = useRouter()
+// Hasta que el router resuelve la primera página (y comprueba la sesión) la ruta aún
+// no existe: sin esto se pintaba el sidebar un instante antes de saltar al login.
+const ready = ref(false)
+const isLoginPage = computed(() => route.name === 'login')
+const showChrome = computed(() => ready.value && !isLoginPage.value)
+onMounted(() => {
+  player.init('yt-player')
+  void router.isReady().finally(() => {
+    ready.value = true
+    hideSplash()
+  })
+})
 
 // En desktop el scroll vive en el panel de contenido, no en window:
 // volver arriba al cambiar de página (el scrollBehavior del router solo mueve window).
-const route = useRoute()
 const contentEl = ref<HTMLElement | null>(null)
 watch(
   () => route.path,
@@ -34,11 +45,11 @@ watch(
 
 <template>
   <!-- data-engine: motor de audio activo (diagnóstico y pruebas automáticas) -->
-  <div :class="isDesktop ? 'shell-d' : 'shell-m'" :data-engine="player.engineName">
+  <div :class="!ready || isLoginPage ? 'shell-login' : isDesktop ? 'shell-d' : 'shell-m'" :data-engine="player.engineName">
     <!-- Navegación desktop -->
-    <Sidebar v-if="isDesktop" class="g-sidebar" />
+    <Sidebar v-if="isDesktop && showChrome" class="g-sidebar" />
 
-    <main ref="contentEl" class="content" :class="{ 'g-content': isDesktop, 'has-mini': !!player.current }">
+    <main ref="contentEl" class="content" :class="{ 'g-content': isDesktop && showChrome, 'has-mini': !!player.current && showChrome }">
       <RouterView v-slot="{ Component, route }">
         <Transition name="page" mode="out-in">
           <component :is="Component" :key="route.name === 'room' ? 'room' : route.fullPath.split('?')[0]" />
@@ -48,15 +59,15 @@ watch(
 
     <!-- Reproductor ampliado (ambos layouts) -->
     <Transition name="slide-up">
-      <FullPlayer v-if="player.isFullOpen" />
+      <FullPlayer v-if="showChrome && player.isFullOpen" />
     </Transition>
 
     <!-- Chrome móvil -->
-    <MiniPlayer v-if="!isDesktop && player.current && !player.isFullOpen" />
-    <BottomTabBar v-if="!isDesktop" />
+    <MiniPlayer v-if="showChrome && !isDesktop && player.current && !player.isFullOpen" />
+    <BottomTabBar v-if="showChrome && !isDesktop" />
 
     <!-- Chrome desktop -->
-    <DesktopPlayerBar v-if="isDesktop && player.current" class="g-bar" />
+    <DesktopPlayerBar v-if="showChrome && isDesktop && player.current" class="g-bar" />
 
     <!-- Hosts globales de UI -->
     <AppToast />
@@ -71,6 +82,16 @@ watch(
 <style scoped>
 /* ---- Layout móvil (mobile-first) ---- */
 .shell-m {
+  min-height: 100dvh;
+}
+.shell-login {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.shell-login .content {
+  width: 100%;
   min-height: 100dvh;
 }
 .shell-m .content {

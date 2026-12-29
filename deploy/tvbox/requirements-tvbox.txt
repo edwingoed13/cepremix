@@ -1,0 +1,19 @@
+# Dependencias del backend en el TV box (Termux, Android 10 armeabi-v7a, Python 3.14).
+# NO hay compilador: todo se instala con --only-binary :all:
+#   pkg install python python-cryptography python-bcrypt nodejs-lts sqlite nginx cloudflared
+#   pip install --only-binary :all: -r requirements-tvbox.txt
+#
+# pydantic-core (pydantic 2) no tiene binario para armv7/Android -> se usa pydantic 1
+# (puro Python) y la última FastAPI que aún lo soporta sin importar pydantic 2.
+fastapi==0.115.14
+pydantic>=1.10,<2
+uvicorn>=0.27          # sin [standard]: uvloop/httptools necesitan compilar
+wsproto  # WebSocket de las salas (/ws): sin él uvicorn responde 200 y las salas fallan
+httpx>=0.24
+pyjwt>=2.8             # cryptography viene de pkg (python-cryptography)
+pytubefix>=8.0
+youtube-search>=2.1
+python-multipart>=0.0.6
+yt-dlp>=2026.10.26
+yt-dlp-ejs             # reto JS de YouTube: lo resuelve Node (nodejs-lts)
+ytmusicapi>=1.8
