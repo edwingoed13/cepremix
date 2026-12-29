@@ -21,8 +21,12 @@ let alive = true
 // Google solo acepta los orígenes registrados. En esta PC es localhost:8000; desde
 // 127.0.0.1 o el puerto de desarrollo daría "origin_mismatch", así que se lleva allí.
 const LOCAL_ORIGIN = 'http://localhost:8000'
-const wrongLocal = ['localhost', '127.0.0.1'].includes(location.hostname) && location.origin !== LOCAL_ORIGIN
-const localUrl = LOCAL_ORIGIN + location.pathname + location.search
+// Google tampoco admite direcciones IP: desde la red de la oficina se usa la web pública.
+const PUBLIC_ORIGIN = 'https://music.cepreuna.info'
+const isLoopback = ['localhost', '127.0.0.1'].includes(location.hostname)
+const isIp = /^[\d.]+$/.test(location.hostname)
+const wrongLocal = isLoopback ? location.origin !== LOCAL_ORIGIN : isIp
+const localUrl = (isLoopback ? LOCAL_ORIGIN : PUBLIC_ORIGIN) + location.pathname + location.search
 
 function loadScript(): Promise<void> {
   if ((window as GoogleWindow).google?.accounts?.id) return Promise.resolve()

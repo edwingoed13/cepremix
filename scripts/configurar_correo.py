@@ -21,6 +21,7 @@ def save(values: dict) -> None:
     lines += [f"{k}={v}" for k, v in values.items()]
     with open(mailer.ENV_FILE, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
+    os.chmod(mailer.ENV_FILE, 0o600)  # solo para el dueño
 
 
 def main() -> int:
@@ -44,7 +45,7 @@ def main() -> int:
         print(f"No se pudo enviar: {type(e).__name__}: {e}")
         return 1
     save(values)
-    print("Enviado y guardado en cepremix.env. Reinicia el servidor de CEPREMIX para activarlo.")
+    print(f"Enviado y guardado en {mailer.ENV_FILE}. Reinicia el servidor de CEPREMIX para activarlo.")
     return 0
 
 

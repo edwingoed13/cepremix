@@ -13,7 +13,9 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
-ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cepremix.env")
+ENV_FILE = os.getenv("CEPREMIX_ENV_FILE") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cepremix.env"
+)
 
 
 def load_env(path: str = ENV_FILE) -> None:

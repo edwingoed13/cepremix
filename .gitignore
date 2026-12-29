@@ -95,6 +95,7 @@ out/
 .env.*
 !.env.example
 cepremix.env
+correo.env
 
 # =========================
 # Editor/IDE/OS
