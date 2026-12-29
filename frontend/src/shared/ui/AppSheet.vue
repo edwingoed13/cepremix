@@ -73,7 +73,8 @@ onBeforeUnmount(() => listen(false))
 }
 .sheet {
   width: 100%;
-  background: var(--surface);
+  background: var(--content-bg);
+  box-shadow: var(--shadow-2);
   border-top-left-radius: var(--radius-lg);
   border-top-right-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-4) calc(env(safe-area-inset-bottom) + var(--space-6));
@@ -92,7 +93,7 @@ onBeforeUnmount(() => listen(false))
   width: 40px;
   height: 4px;
   border-radius: 999px;
-  background: var(--border);
+  background: var(--border-strong);
   margin: 0 auto var(--space-3);
 }
 .title {
@@ -106,7 +107,7 @@ onBeforeUnmount(() => listen(false))
 }
 .sheet-enter-active .sheet,
 .sheet-leave-active .sheet {
-  transition: transform 0.26s ease;
+  transition: transform 0.34s var(--ease-out);
 }
 .sheet-enter-from,
 .sheet-leave-to {

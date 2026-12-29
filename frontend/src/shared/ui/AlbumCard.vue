@@ -38,7 +38,7 @@ const emit = defineEmits<{ select: [] }>()
   transition: background 0.15s;
 }
 .album:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: var(--row-hover);
 }
 .cover {
   display: grid;
@@ -49,12 +49,18 @@ const emit = defineEmits<{ select: [] }>()
   overflow: hidden;
   background: var(--surface-2);
   color: var(--text-subtle);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-cover);
 }
 .cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.4s var(--ease-out);
+}
+@media (hover: hover) {
+  .album:hover .cover img {
+    transform: scale(1.05);
+  }
 }
 .t,
 .s {

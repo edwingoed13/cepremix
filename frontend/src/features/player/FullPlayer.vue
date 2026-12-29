@@ -312,6 +312,8 @@ function onTouchEnd(): void {
   --text-muted: rgba(255, 255, 255, 0.66);
   --accent: #65df9b; /* fondo siempre oscuro: verde claro también en tema claro */
   --accent-press: #83e9ad;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.24);
+  --row-hover: rgba(255, 255, 255, 0.08);
   transition: transform 0.25s ease;
 }
 .full.grabbing {
@@ -577,7 +579,6 @@ function onTouchEnd(): void {
 .queue {
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .queue--inline {
   flex: 1;

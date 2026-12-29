@@ -66,7 +66,7 @@ function closeGuide(): void {
   background:
     radial-gradient(circle at 0 0, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%),
     var(--bg-elev);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 60px var(--shadow-pop), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
 .install img { flex: none; align-self: flex-start; width: 46px; height: 46px; border-radius: 13px; }

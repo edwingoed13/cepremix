@@ -70,6 +70,8 @@ function pick(i: number): void {
   --text-muted: rgba(255, 255, 255, 0.66);
   --surface: rgba(255, 255, 255, 0.08);
   --accent: #65df9b;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.24);
+  --row-hover: rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

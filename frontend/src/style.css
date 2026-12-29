@@ -25,9 +25,8 @@
   --success: #3dd68c;
   --danger: #ff5c6c;
   --gold: #ffcf4d;
-  --scrollbar-track: rgba(255, 255, 255, 0.035);
-  --scrollbar-thumb: rgba(170, 178, 174, 0.48);
-  --scrollbar-thumb-hover: rgba(101, 223, 155, 0.82);
+  --scrollbar-thumb: rgba(190, 205, 198, 0.26);
+  --scrollbar-thumb-hover: linear-gradient(180deg, #8af0b4, #38bfa0);
   --border: rgba(255, 255, 255, 0.075);
   --border-strong: rgba(255, 255, 255, 0.15);
   --glass: rgba(23, 27, 27, 0.88);
@@ -70,6 +69,8 @@
   --grad-accent-hover: linear-gradient(135deg, #a5f7c7, #66e0a0 60%, #4dd3b4);
   --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(79, 208, 140, 0.28);
   --grad-active: linear-gradient(100deg, rgba(101, 223, 155, 0.2), rgba(101, 223, 155, 0.04));
+  --shadow-pop: rgba(0, 0, 0, 0.45);
+  --row-hover: linear-gradient(100deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
   --grad-title: linear-gradient(100deg, #ffffff 35%, #a9efc8);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -91,9 +92,8 @@
   --text-subtle: #7f8d95;
   --accent: #0c8f54;
   --accent-press: #0a7a47;
-  --scrollbar-track: rgba(0, 0, 0, 0.035);
-  --scrollbar-thumb: rgba(95, 95, 106, 0.38);
-  --scrollbar-thumb-hover: rgba(31, 180, 110, 0.78);
+  --scrollbar-thumb: rgba(50, 85, 105, 0.26);
+  --scrollbar-thumb-hover: linear-gradient(180deg, #3bd98c, #1cb596);
   --border: rgba(22, 50, 70, 0.09);
   --border-strong: rgba(22, 50, 70, 0.17);
   --glass: rgba(250, 250, 252, 0.78);
@@ -119,6 +119,8 @@
   --grad-accent-hover: linear-gradient(135deg, #6aecac, #33d189 60%, #2ac4a5);
   --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 8px 20px rgba(28, 181, 120, 0.36);
   --grad-active: linear-gradient(100deg, rgba(34, 196, 122, 0.24), rgba(70, 130, 240, 0.08));
+  --shadow-pop: rgba(22, 50, 70, 0.26);
+  --row-hover: linear-gradient(100deg, rgba(40, 90, 120, 0.1), rgba(40, 90, 120, 0.04));
   --grad-title: linear-gradient(100deg, #101a1e 35%, #0c8f54);
 }
 
@@ -140,36 +142,57 @@
 * {
   -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
+/* Barras de desplazamiento: píldora flotante sin carril ni flechas, verde al usarla.
+   En Chrome, scrollbar-color/width anulan este diseño: solo se usan donde no existe (Firefox). */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-width: thin;
+  }
+}
 *::-webkit-scrollbar {
-  width: 10px;
-  height: 8px;
+  width: 12px;
+  height: 12px;
+  background: transparent;
 }
-
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
 *::-webkit-scrollbar-track {
-  background: var(--scrollbar-track);
-  border-radius: 999px;
+  margin: 8px 0; /* no toca las esquinas redondeadas */
+  background: transparent;
 }
-
 *::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  min-height: 48px;
+  border: 3px solid transparent; /* 6px visibles, 12px para agarrar */
   border-radius: 999px;
-  background: var(--scrollbar-thumb);
-  background-clip: padding-box;
+  background: var(--scrollbar-thumb) padding-box;
 }
-
 *::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
-  background-clip: padding-box;
+  border-width: 2px;
+  background: var(--scrollbar-thumb-hover) padding-box;
 }
-
+*::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background: var(--accent) padding-box;
+}
 @media (hover: none) and (pointer: coarse) {
   *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
+  }
+  *::-webkit-scrollbar-thumb {
+    border-width: 1px;
   }
 }
 
@@ -615,17 +638,24 @@ img.lb.wide {
 
 /* Skeletons */
 .skel {
+  position: relative;
+  overflow: hidden;
   background: var(--surface-2);
   border-radius: var(--radius);
-  animation: skel-pulse 1.2s ease-in-out infinite;
 }
-@keyframes skel-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
+/* Brillo que cruza mientras carga (solo transform: no repinta) */
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--bg-elev) 75%, #fff 25%) 50%, transparent 80%);
+  opacity: 0.6;
+  transform: translateX(-100%);
+  animation: skel-shine 1.5s ease-in-out infinite;
+}
+@keyframes skel-shine {
+  to {
+    transform: translateX(100%);
   }
 }
 

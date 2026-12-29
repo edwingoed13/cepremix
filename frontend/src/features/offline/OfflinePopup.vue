@@ -74,7 +74,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
     radial-gradient(circle at 0 0, color-mix(in srgb, var(--tone) 20%, transparent), transparent 60%),
     var(--glass);
   backdrop-filter: blur(22px) saturate(1.5);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 60px var(--shadow-pop), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
 .pop.back { --tone: var(--accent); }

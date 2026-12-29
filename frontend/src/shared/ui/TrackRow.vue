@@ -143,6 +143,9 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
+.row.current {
+  background: var(--grad-active);
+}
 .current .title {
   color: var(--accent);
 }
@@ -184,7 +187,7 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
 /* Desktop (con cursor): resalta la fila; el número se vuelve ▶ y aparece el ⋯ */
 @media (hover: hover) {
   .row:hover {
-    background: color-mix(in srgb, var(--text) 7%, transparent);
+    background: var(--row-hover);
   }
   .row:hover .num .n {
     display: none;

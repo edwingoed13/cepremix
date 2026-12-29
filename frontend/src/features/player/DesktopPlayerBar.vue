@@ -173,6 +173,7 @@ function toggleFav(): void {
 
 <style scoped>
 .bar {
+  --fill: var(--accent);
   display: grid;
   grid-template-columns: minmax(200px, 1fr) minmax(380px, 1.6fr) minmax(200px, 1fr);
   align-items: center;

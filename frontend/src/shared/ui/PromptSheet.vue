@@ -72,7 +72,8 @@ function cancel(): void {
   font-family: inherit;
 }
 .inp:focus {
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .actions {
   display: flex;

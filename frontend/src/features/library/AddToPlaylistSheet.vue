@@ -139,7 +139,9 @@ async function createAndAdd(): Promise<void> {
   margin-bottom: var(--space-2);
   padding: var(--space-2);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
 }
 .track-preview img {
   flex: none;
@@ -181,6 +183,17 @@ async function createAndAdd(): Promise<void> {
   font-size: 15px;
   text-align: left;
 }
+.opt {
+  transition: background 0.15s;
+}
+@media (hover: hover) {
+  .opt:hover {
+    background: var(--grad-active);
+  }
+  .opt.remove:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  }
+}
 .opt:active {
   background: var(--surface-2);
 }
@@ -190,7 +203,8 @@ async function createAndAdd(): Promise<void> {
 .opt span {
   flex: 1;
 }
-.cnt {
+.opt .cnt {
+  flex: none;
   color: var(--text-muted);
   font-size: 13px;
 }

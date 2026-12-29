@@ -382,7 +382,7 @@ async function logout(): Promise<void> {
   transition: transform 0.25s var(--ease-spring);
 }
 .switch.on {
-  background: var(--accent);
+  background: var(--grad-accent);
 }
 .switch.on i {
   transform: translateX(18px);

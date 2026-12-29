@@ -191,6 +191,10 @@ async function newPlaylist(): Promise<void> {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* La lista se desvanece abajo en vez de cortarse en seco */
+  padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 22px), transparent);
   display: flex;
   flex-direction: column;
   gap: 2px;

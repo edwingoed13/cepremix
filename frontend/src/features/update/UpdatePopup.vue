@@ -71,7 +71,7 @@ function reload(): void {
   border: 1px solid var(--border-strong);
   border-radius: 18px;
   background: var(--bg-elev);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 24px 60px var(--shadow-pop);
   color: var(--text);
 }
 .badge {

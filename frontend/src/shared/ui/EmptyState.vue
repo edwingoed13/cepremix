@@ -28,8 +28,9 @@ defineProps<{ icon: Component; title: string; hint?: string }>()
   width: 68px;
   height: 68px;
   border-radius: 50%;
-  background: var(--surface-2);
-  color: var(--text-muted);
+  background: var(--grad-active), var(--card);
+  box-shadow: var(--shadow-card);
+  color: var(--accent);
   margin-bottom: var(--space-2);
 }
 .title {
