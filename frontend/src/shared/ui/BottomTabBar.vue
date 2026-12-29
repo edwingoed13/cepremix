@@ -42,11 +42,12 @@ const tabs = [
   z-index: 40;
   display: flex;
   align-items: flex-start;
+  touch-action: manipulation;
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-top: 7px;
   padding-bottom: env(safe-area-inset-bottom);
   /* Vidrio esmerilado (Apple Music) sobre un desvanecido (Spotify) */
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: linear-gradient(color-mix(in srgb, var(--bg) 94%, transparent), var(--bg) 40%);
   border-top: 1px solid var(--border);
   backdrop-filter: blur(20px) saturate(1.6);
   -webkit-backdrop-filter: blur(20px) saturate(1.6);

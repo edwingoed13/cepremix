@@ -4,6 +4,9 @@ import type { Track } from '@/entities/track'
 import type { PlayerStatus, PlaybackEngine } from './PlaybackEngine'
 import { YouTubeEngine } from './YouTubeEngine'
 import { HtmlAudioEngine } from './HtmlAudioEngine'
+import { isLocalTrack, storedIds } from '@/features/offline/local-audio'
+import { useUiStore } from '@/shared/lib/ui.store'
+import { spectrumWanted } from './spectrum'
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
@@ -23,7 +26,7 @@ export interface RemoteController {
 
 /** Cuánto esperamos a saber si el servidor ya tiene la canción en disco antes de arrancar
  *  con el iframe. Con cache responde en ~20-50 ms en la red local. */
-const QUICK_MS = 350
+const QUICK_MS = 200
 const sleep = (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms))
 
 function shuffled<T>(list: T[]): T[] {
@@ -50,6 +53,7 @@ export const usePlayerStore = defineStore('player', () => {
   const wantPlaying = ref(false) // intención del usuario/servidor (para reanudar tras auto-pausa)
   const shuffle = ref(localStorage.getItem('shuffle') === '1')
   const repeat = ref<RepeatMode>((localStorage.getItem('repeat') as RepeatMode | null) ?? 'off')
+  const spectrumEnabled = ref(spectrumWanted())
   const remote = shallowRef<RemoteController | null>(null)
   /** Orden original de la cola, para restaurarlo al desactivar el aleatorio. */
   let originalOrder: Track[] | null = null
@@ -126,7 +130,8 @@ export const usePlayerStore = defineStore('player', () => {
   // El <audio> falló sonando (p. ej. la URL de YouTube caducó): seguir en el iframe en el
   // mismo segundo. Si falla repetidamente, se deja de intentar <audio> en esta sesión.
   function handleEngineError(): void {
-    if (engine === audioEng && ytEng) {
+    const id = current.value?.id ?? ''
+    if (engine === audioEng && ytEng && navigator.onLine && !isLocalTrack(id) && !storedIds.has(id)) {
       noteAudioFailure()
       const track = current.value
       const pos = position.value
@@ -142,6 +147,8 @@ export const usePlayerStore = defineStore('player', () => {
       if (seq !== loadSeq) return
       if (at > 0) e.seek(at)
       if (wantPlaying.value) e.play()
+    }).catch(() => {
+      if (seq === loadSeq) status.value = 'error'
     })
   }
 
@@ -150,6 +157,14 @@ export const usePlayerStore = defineStore('player', () => {
     const seq = ++loadSeq
     if (!audioEng || !ytEng) return
     engine?.pause() // que no siga sonando la anterior mientras decidimos
+    if (isLocalTrack(id) || storedIds.has(id)) {
+      use(audioEng)
+      return startOn(audioEng, id, at, seq)
+    }
+    if (!navigator.onLine) {
+      status.value = 'error'
+      return
+    }
     if (!audioAvailable) {
       use(ytEng)
       return startOn(ytEng, id, at, seq)
@@ -255,7 +270,9 @@ export const usePlayerStore = defineStore('player', () => {
   const readyIds = new Set<string>()
   const pending = new Map<string, Promise<PrefetchResult>>()
   function prefetch(id: string | undefined): Promise<PrefetchResult> {
-    if (!id || !audioAvailable) return Promise.resolve('disabled')
+    if (!id || isLocalTrack(id) || !audioAvailable) return Promise.resolve('disabled')
+    if (storedIds.has(id)) return Promise.resolve('ok')
+    if (!navigator.onLine) return Promise.resolve('fail')
     if (readyIds.has(id)) return Promise.resolve('ok')
     let p = pending.get(id)
     if (!p) {
@@ -273,8 +290,22 @@ export const usePlayerStore = defineStore('player', () => {
     return p
   }
 
+  /** Sin red solo se puede reproducir lo guardado en el dispositivo. */
+  function canPlay(track: Track): boolean {
+    return navigator.onLine || storedIds.has(track.id)
+  }
+
   /** Reproduce una lista desde un índice. Con aleatorio activo, baraja lo que viene después. */
   function playQueue(tracks: Track[], startIndex = 0): void {
+    if (!navigator.onLine) {
+      const selected = tracks[startIndex]
+      if (!selected || !canPlay(selected)) {
+        useUiStore().toast('Esta canción no está descargada. Conéctate para escucharla')
+        return
+      }
+      tracks = tracks.filter(canPlay)
+      startIndex = tracks.indexOf(selected)
+    }
     if (shuffle.value && tracks.length > 1) {
       originalOrder = tracks.slice()
       const first = tracks[startIndex] as Track
@@ -321,11 +352,13 @@ export const usePlayerStore = defineStore('player', () => {
 
   function next(): void {
     if (remote.value) return remote.value.next()
-    if (index.value < queue.value.length - 1) {
-      index.value += 1
+    const following = queue.value.findIndex((track, i) => i > index.value && canPlay(track))
+    const first = repeat.value === 'all' ? queue.value.findIndex(canPlay) : -1
+    if (following >= 0) {
+      index.value = following
       loadCurrent(true)
-    } else if (repeat.value === 'all' && queue.value.length) {
-      index.value = 0
+    } else if (first >= 0) {
+      index.value = first
       loadCurrent(true)
     } else {
       status.value = 'ended'
@@ -426,12 +459,22 @@ export const usePlayerStore = defineStore('player', () => {
 
   /** Datos de frecuencia (FFT) si el motor los expone (<audio>); null con el iframe. */
   function getFrequencyData(): Uint8Array | null {
-    return engine === audioEng ? (audioEng?.getFrequencyData() ?? null) : null
+    return spectrumEnabled.value && engine === audioEng ? (audioEng?.getFrequencyData() ?? null) : null
+  }
+
+  function getSampleRate(): number {
+    return audioEng?.sampleRate ?? 48000
+  }
+
+  function setSpectrumEnabled(enabled: boolean): void {
+    spectrumEnabled.value = enabled
+    localStorage.setItem('spectrum', enabled ? 'real' : 'off')
+    if (enabled) audioEng?.enableAnalyser()
   }
 
   /** Engancha el analizador al audio en curso (para activar el espectro real al instante). */
   function enableAnalyser(): void {
-    audioEng?.enableAnalyser()
+    if (spectrumEnabled.value) audioEng?.enableAnalyser()
   }
 
   function openFull(): void {
@@ -455,11 +498,12 @@ export const usePlayerStore = defineStore('player', () => {
   }
   function updateMediaSessionMetadata(): void {
     if (!('mediaSession' in navigator) || !current.value) return
+    const local = isLocalTrack(current.value.id)
     navigator.mediaSession.metadata = new MediaMetadata({
       title: current.value.title,
       artist: current.value.artist,
       album: remote.value?.label ?? 'CEPREMIX',
-      artwork: [{ src: current.value.thumbnail, sizes: '480x360', type: 'image/jpeg' }],
+      artwork: [{ src: current.value.thumbnail, sizes: local ? 'any' : '480x360', type: local ? 'image/svg+xml' : 'image/jpeg' }],
     })
   }
   function updateMediaSessionState(): void {
@@ -477,6 +521,7 @@ export const usePlayerStore = defineStore('player', () => {
     isFullOpen,
     shuffle,
     repeat,
+    spectrumEnabled,
     remote,
     engineName,
     current,
@@ -500,6 +545,8 @@ export const usePlayerStore = defineStore('player', () => {
     syncTo,
     setVolume,
     getFrequencyData,
+    getSampleRate,
+    setSpectrumEnabled,
     enableAnalyser,
     openFull,
     closeFull,

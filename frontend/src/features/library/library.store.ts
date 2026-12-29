@@ -12,6 +12,9 @@ import {
   mergeLibraries,
   normalizeLibrary,
 } from './merge'
+import { withLocalAudio, withoutLocalAudio } from './local-only'
+import { markLocalPlayed, storedIds } from '@/features/offline/local-audio'
+import { useOfflineStore } from '@/features/offline/offline.store'
 
 /**
  * Biblioteca personal: favoritos, historial y playlists.
@@ -58,6 +61,9 @@ export const useLibraryStore = defineStore('library', () => {
   function snapshot(): LibraryData {
     return { favorites: favorites.value, history: history.value, playlists: playlists.value }
   }
+  function serverSnapshot(): LibraryData {
+    return withoutLocalAudio(snapshot())
+  }
   function apply(d: LibraryData): void {
     favorites.value = d.favorites
     history.value = d.history
@@ -84,6 +90,7 @@ export const useLibraryStore = defineStore('library', () => {
       const res = await apiFetch<{ data: unknown; version: number }>('/api/me/library')
       if (auth.user?.id !== uid) return // cambió la sesión mientras tanto
       let next = normalizeLibrary(res.data)
+      let localOnDevice = snapshot()
       let mustPush = false
       // Primera vez con esta cuenta en este dispositivo: sumar lo que había sin cuenta
       const importedKey = `lib:${uid}:imported`
@@ -91,20 +98,22 @@ export const useLibraryStore = defineStore('library', () => {
         const anon = readLocal('lib:')
         if (!isEmptyLibrary(anon)) {
           next = mergeLibraries(next, anon)
+          localOnDevice = mergeLibraries(localOnDevice, anon)
           mustPush = true
           ui.toast('Guardamos en tu cuenta la biblioteca de este dispositivo')
         }
         localStorage.setItem(importedKey, '1')
       }
       // Cambios locales aún sin subir: fusionarlos en vez de pisarlos
-      const local = JSON.stringify(snapshot())
+      const local = JSON.stringify(serverSnapshot())
       if (lastSynced && local !== lastSynced) {
         next = mergeLibraries(snapshot(), next)
         mustPush = true
       }
+      next = withLocalAudio(next, localOnDevice)
       version = res.version
       localStorage.setItem(versionKey(), String(version))
-      if (!mustPush) lastSynced = JSON.stringify(next)
+      if (!mustPush) lastSynced = JSON.stringify(withoutLocalAudio(next))
       apply(next) // el watcher sube si difiere de lastSynced
     } catch {
       /* sin conexión: seguimos con la copia local */
@@ -127,7 +136,7 @@ export const useLibraryStore = defineStore('library', () => {
       return
     }
     pushing = true
-    const data = snapshot()
+    const data = serverSnapshot()
     const json = JSON.stringify(data)
     try {
       const res = await apiFetch<{ version: number }>('/api/me/library', {
@@ -138,7 +147,7 @@ export const useLibraryStore = defineStore('library', () => {
         version = res.version
         localStorage.setItem(versionKey(), String(version))
         lastSynced = json
-        if (JSON.stringify(snapshot()) === json) localStorage.removeItem(dirtyKey())
+        if (JSON.stringify(serverSnapshot()) === json) localStorage.removeItem(dirtyKey())
       }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && auth.user?.id === uid) {
@@ -166,7 +175,7 @@ export const useLibraryStore = defineStore('library', () => {
       version = Number(localStorage.getItem(p + 'version') || 0)
       const local = readLocal(p)
       // La copia local coincide con el servidor salvo que quedaran cambios sin subir
-      if (auth.user) lastSynced = localStorage.getItem(p + 'dirty') ? DIRTY : JSON.stringify(local)
+      if (auth.user) lastSynced = localStorage.getItem(p + 'dirty') ? DIRTY : JSON.stringify(withoutLocalAudio(local))
       apply(local)
       if (auth.user) void pull({ importAnon: true })
     },
@@ -189,7 +198,7 @@ export const useLibraryStore = defineStore('library', () => {
     [favorites, history, playlists],
     () => {
       writeLocal(prefix.value)
-      if (auth.user && JSON.stringify(snapshot()) !== lastSynced) {
+      if (auth.user && JSON.stringify(serverSnapshot()) !== lastSynced) {
         localStorage.setItem(dirtyKey(), '1')
         schedulePush()
       }
@@ -203,7 +212,7 @@ export const useLibraryStore = defineStore('library', () => {
       clearTimeout(pushTimer)
       pushTimer = null
     }
-    if (auth.user && JSON.stringify(snapshot()) !== lastSynced) await push()
+    if (auth.user && JSON.stringify(serverSnapshot()) !== lastSynced) await push()
   }
 
   // Al salir de la app: subir lo pendiente. Al volver (otro dispositivo pudo cambiar algo):
@@ -277,10 +286,22 @@ export const useLibraryStore = defineStore('library', () => {
 
   // Auto-historial: registrar cada vez que cambia la canción actual del reproductor.
   const player = usePlayerStore()
+  // Lo que se escucha de verdad (no lo que se salta) queda disponible sin conexión.
+  const offline = useOfflineStore()
+  const AUTO_SAVE_AFTER_SEC = 15
+  watch(
+    () => player.isPlaying && player.position >= AUTO_SAVE_AFTER_SEC ? player.current?.id : undefined,
+    (id) => {
+      const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData
+      if (!id || !player.current || !offline.autoSave || saveData || !navigator.onLine) return
+      void offline.download(player.current, false).catch(() => {}) // se reintenta en otra escucha
+    },
+  )
   watch(
     () => player.current?.id,
     (id) => {
       if (id && player.current) addToHistory(player.current)
+      if (id && storedIds.has(id)) void markLocalPlayed(id).catch(() => {})
     },
   )
 

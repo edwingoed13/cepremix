@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { refDebounced } from '@vueuse/core'
+import { useQuery } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ChevronLeft,
@@ -18,8 +20,12 @@ import {
   SearchX,
 } from 'lucide-vue-next'
 import TrackRow from '@/shared/ui/TrackRow.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import EqBars from '@/shared/ui/EqBars.vue'
+import AudioSpectrum from '@/features/player/AudioSpectrum.vue'
+import type { Track } from '@/entities/track'
+import { searchRoomTracks } from '@/features/search/search.api'
 import ListenerAvatars from '@/features/rooms/ListenerAvatars.vue'
 import { useRoomStore } from '@/features/rooms/room.store'
 import { usePlayerStore } from '@/features/player/player.store'
@@ -38,6 +44,18 @@ const auth = useAuthStore()
 const player = usePlayerStore()
 const ui = useUiStore()
 const linkInput = ref('')
+const searchInput = ref('')
+const searchField = ref<HTMLInputElement | null>(null)
+const debouncedSearch = refDebounced(searchInput, 180)
+const searchTerm = computed(() => debouncedSearch.value.trim())
+const searchReady = computed(() => searchTerm.value.length >= 2 && searchTerm.value === searchInput.value.trim())
+const { data: found, isFetching: searching, isError: searchFailed } = useQuery({
+  queryKey: ['room-search', searchTerm],
+  queryFn: () => searchRoomTracks(searchTerm.value),
+  enabled: computed(() => searchTerm.value.length >= 2),
+  staleTime: 5 * 60_000,
+})
+const searchResults = computed<Track[]>(() => (found.value ?? []).slice(0, 12))
 const password = ref('')
 const joining = ref(false)
 
@@ -76,6 +94,11 @@ const progress = computed(() => {
   return d > 0 ? Math.min(100, (room.position / d) * 100) : 0
 })
 const duration = computed(() => room.current?.durationSec || player.duration)
+
+function focusSearch(): void {
+  searchField.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  searchField.value?.focus({ preventScroll: true })
+}
 
 async function addLink(): Promise<void> {
   const vid = extractVideoId(linkInput.value)
@@ -191,7 +214,7 @@ async function unlock(): Promise<void> {
     <!-- Cabecera inmersiva: carátula difuminada (Apple Music) -->
     <header class="hero">
       <div class="hero-bg" :style="{ background: heroBg }">
-        <img v-if="room.current" :src="room.current.thumbnail" alt="" />
+        <ArtworkImage v-if="room.current" :src="room.current.thumbnail" :video-id="room.current.id" alt="" />
       </div>
       <div class="hero-scrim" />
 
@@ -218,23 +241,21 @@ async function unlock(): Promise<void> {
         </div>
 
         <div class="actions">
-          <button class="btn btn--accent" @click="router.push('/search')">
-            <Search :size="16" /> Añadir canciones
+          <button class="btn btn--accent" @click="focusSearch">
+            <Search :size="16" /> Buscar canciones
           </button>
           <button class="icon-btn ghost" aria-label="Compartir sala" title="Compartir" @click="share">
             <Share2 :size="18" />
           </button>
-          <button class="icon-btn ghost" aria-label="Salir de la sala" title="Salir de la sala" @click="exit">
-            <LogOut :size="18" />
+          <button class="action-pill" @click="exit">
+            <LogOut :size="17" /> Salir de la sala
           </button>
           <button
             v-if="room.isOwner"
-            class="icon-btn ghost danger"
-            aria-label="Eliminar sala"
-            title="Eliminar sala"
+            class="action-pill danger"
             @click="destroy"
           >
-            <Trash2 :size="18" />
+            <Trash2 :size="17" /> Eliminar sala
           </button>
         </div>
       </div>
@@ -244,7 +265,7 @@ async function unlock(): Promise<void> {
       <!-- Sonando ahora -->
       <section v-if="room.current" class="now">
         <button class="art" aria-label="Abrir reproductor" @click="player.openFull()">
-          <img :class="{ lb: isLetterboxed(room.current.thumbnail) }" :src="room.current.thumbnail" alt="" />
+          <ArtworkImage :class="{ lb: isLetterboxed(room.current.thumbnail) }" :src="room.current.thumbnail" :video-id="room.current.id" alt="" loading="eager" />
         </button>
         <div class="now-main">
           <span class="now-k"><EqBars :playing="room.playing" :size="12" /> Sonando en la sala</span>
@@ -274,6 +295,31 @@ async function unlock(): Promise<void> {
         <p>No suena nada todavía. Añade una canción y empezará para todos.</p>
       </section>
 
+      <section v-if="room.current" class="room-visual">
+        <AudioSpectrum :playing="player.isPlaying" />
+      </section>
+
+      <section class="room-search" aria-label="Buscar canciones para esta sala">
+        <div class="sec-head"><h2>Buscar para esta sala</h2></div>
+        <label class="field">
+          <Search :size="18" />
+          <input ref="searchField" v-model="searchInput" type="search" placeholder="Canción o artista…" aria-label="Buscar canciones para añadir a la sala" autocomplete="off" />
+        </label>
+        <p v-if="searchInput.trim().length < 2" class="search-hint">Escribe una canción o artista y toca + para añadirla a la cola.</p>
+        <p v-else-if="!searchReady || searching" class="search-hint" role="status">Buscando canciones…</p>
+        <p v-else-if="searchFailed" class="search-hint" role="alert">No se pudo buscar. Inténtalo de nuevo.</p>
+        <ul v-else-if="searchResults.length" class="search-results">
+          <li v-for="track in searchResults" :key="track.id">
+            <button class="search-result" :aria-label="`Añadir ${track.title} a la sala`" @click="room.enqueue(track)">
+              <ArtworkImage :src="track.thumbnail" :video-id="track.id" alt="" />
+              <span class="result-meta"><strong>{{ track.title }}</strong><small>{{ track.artist }}</small></span>
+              <Plus :size="20" class="result-add" />
+            </button>
+          </li>
+        </ul>
+        <p v-else class="search-hint">No se encontraron canciones para esa búsqueda.</p>
+      </section>
+
       <form class="adder" @submit.prevent="addLink">
         <label class="field">
           <Link2 :size="16" />
@@ -294,7 +340,7 @@ async function unlock(): Promise<void> {
           v-else
           :icon="Radio"
           title="La cola está vacía"
-          hint="Busca canciones o pega un enlace: se añaden para todos"
+          hint="Busca canciones arriba o pega un enlace: se añaden para todos"
         />
       </section>
     </div>
@@ -416,9 +462,27 @@ async function unlock(): Promise<void> {
 .actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-5);
 }
+.action-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.action-pill.danger { color: #ffb4bd; border-color: rgba(255, 140, 151, .35); }
+.action-pill:hover { background: rgba(255, 255, 255, .18); }
 .icon-btn.ghost {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
@@ -438,6 +502,17 @@ async function unlock(): Promise<void> {
 .body > section {
   margin-top: var(--space-6);
 }
+.room-search .field { width: 100%; }
+.search-hint { margin: var(--space-3) 0 0; color: var(--text-muted); font-size: 13px; }
+.search-results { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: 4px; }
+.search-result { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; padding: 8px; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.search-result:hover { background: var(--surface-2); }
+.search-result img { flex: none; width: 46px; height: 46px; border-radius: 7px; object-fit: cover; background: var(--surface-2); }
+.result-meta { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.result-meta strong, .result-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-meta strong { font-size: 13px; }
+.result-meta small { color: var(--text-muted); font-size: 12px; }
+.result-add { flex: none; color: var(--accent); }
 .now {
   display: flex;
   align-items: center;
@@ -553,6 +628,15 @@ async function unlock(): Promise<void> {
   .body {
     max-width: 1000px;
   }
+}
+@media (max-width: 600px) {
+  /* Buscar ocupa la fila; compartir, salir y eliminar en la siguiente sin saltos raros */
+  .actions .btn { flex: 1 1 calc(100% - 60px); height: 46px; white-space: nowrap; }
+  .actions .icon-btn.ghost { width: 46px; height: 46px; }
+  .action-pill { flex: 1 1 40%; min-height: 44px; }
+  .search-result { min-height: 60px; }
+  .result-meta strong { font-size: 15px; }
+  .result-meta small { font-size: 13px; }
 }
 @media (max-width: 420px) {
   .now {

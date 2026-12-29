@@ -1,4 +1,8 @@
 import type { PlaybackEngine, EngineEventMap, EngineHandler } from './PlaybackEngine'
+import { getLocalAudio, isLocalTrack, storedIds } from '@/features/offline/local-audio'
+import { canCaptureAudio, spectrumWanted } from './spectrum'
+
+type CapturableAudio = HTMLAudioElement & { captureStream(): MediaStream }
 
 /**
  * Motor de audio "real": reproduce con un <audio> apuntando a /audio/{id} (proxy del
@@ -13,6 +17,10 @@ export class HtmlAudioEngine implements PlaybackEngine {
   private ctx: AudioContext | null = null
   private analyser: AnalyserNode | null = null
   private pendingVolume = 80
+  private objectUrl: string | null = null
+  private loadSeq = 0
+  private tap: { source: MediaStreamAudioSourceNode; track: MediaStreamTrack } | null = null
+  private freq: Uint8Array<ArrayBuffer> | null = null
 
   constructor() {
     const audio = new Audio()
@@ -41,8 +49,15 @@ export class HtmlAudioEngine implements PlaybackEngine {
         duration: isFinite(audio.duration) ? audio.duration : 0,
       }),
     )
+    audio.addEventListener('emptied', () => this.dropTap())
     audio.volume = this.pendingVolume / 100
     this.audio = audio
+  }
+
+  private dropTap(): void {
+    this.tap?.source.disconnect()
+    this.tap?.track.stop()
+    this.tap = null
   }
 
   /** Construye el grafo Web Audio una sola vez (en la primera reproducción, tras gesto). */
@@ -57,19 +72,47 @@ export class HtmlAudioEngine implements PlaybackEngine {
     this.ctx.addEventListener('statechange', () => {
       if (this.ctx && this.ctx.state !== 'running' && !this.audio.paused) void this.ctx.resume()
     })
-    const src = this.ctx.createMediaElementSource(this.audio)
+    // Un contexto suspendido no analiza (y sin captureStream silencia el <audio>)
+    document.addEventListener('pointerdown', () => {
+      if (this.ctx?.state === 'suspended' && !this.audio.paused) void this.ctx.resume()
+    })
     this.analyser = this.ctx.createAnalyser()
-    this.analyser.fftSize = 256
-    this.analyser.smoothingTimeConstant = 0.8
-    src.connect(this.analyser)
+    this.analyser.fftSize = 4096 // resolución suficiente para separar los graves
+    this.analyser.smoothingTimeConstant = 0.6
+    this.analyser.minDecibels = -85
+    this.analyser.maxDecibels = -18
+    this.freq = new Uint8Array(this.analyser.frequencyBinCount)
+    if (canCaptureAudio()) return // se escucha una copia: ver tapAudio()
+    this.ctx.createMediaElementSource(this.audio).connect(this.analyser)
     this.analyser.connect(this.ctx.destination)
   }
 
+  /**
+   * Chrome/Android: analizar una copia del audio. El <audio> sigue saliendo directo al
+   * altavoz, así que el espectro no puede cortarlo con la pantalla bloqueada.
+   * Al cargar otra canción la copia anterior queda muda aunque diga "live": se descarta
+   * en 'emptied' y aquí se pide otra.
+   */
+  private tapAudio(): void {
+    if (this.tap || !this.ctx || !this.analyser || !canCaptureAudio()) return
+    if (this.audio.paused || this.audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return
+    const track = (this.audio as CapturableAudio).captureStream().getAudioTracks()[0]
+    if (!track) return
+    const source = this.ctx.createMediaStreamSource(new MediaStream([track]))
+    source.connect(this.analyser)
+    this.tap = { source, track }
+  }
+
   getFrequencyData(): Uint8Array | null {
-    if (!this.analyser) return null
-    const data = new Uint8Array(this.analyser.frequencyBinCount)
-    this.analyser.getByteFrequencyData(data)
-    return data
+    if (!this.analyser || !this.freq || this.ctx?.state !== 'running') return null
+    this.tapAudio()
+    if (canCaptureAudio() && !this.tap) return null
+    this.analyser.getByteFrequencyData(this.freq)
+    return this.freq
+  }
+
+  get sampleRate(): number {
+    return this.ctx?.sampleRate ?? 48000
   }
 
   /** Engancha el analizador al audio que ya está sonando (sin esperar al próximo play). */
@@ -90,8 +133,22 @@ export class HtmlAudioEngine implements PlaybackEngine {
   }
 
   async load(videoId: string): Promise<void> {
+    const seq = ++this.loadSeq
     this.emit('status', 'loading')
-    this.audio.src = `/audio/${videoId}`
+    // Guardada en el dispositivo: suena al instante y sin red
+    const blob = storedIds.has(videoId) ? await getLocalAudio(videoId).catch(() => null) : null
+    if (seq !== this.loadSeq) return
+    if (!blob && isLocalTrack(videoId)) throw new Error('El archivo local ya no está disponible')
+    if (blob) {
+      const url = URL.createObjectURL(blob)
+      if (this.objectUrl) URL.revokeObjectURL(this.objectUrl)
+      this.objectUrl = url
+      this.audio.src = url
+    } else {
+      if (this.objectUrl) URL.revokeObjectURL(this.objectUrl)
+      this.objectUrl = null
+      this.audio.src = `/audio/${videoId}`
+    }
     this.audio.load()
   }
 
@@ -123,7 +180,7 @@ export class HtmlAudioEngine implements PlaybackEngine {
     // Flag leído dinámicamente: activar "Espectro real" surte efecto en la siguiente
     // reproducción sin recargar. Solo entonces enrutamos por Web Audio (lo que puede
     // afectar el background); si no, el <audio> reproduce directo (background fiable).
-    if (localStorage.getItem('spectrum') === 'real') {
+    if (spectrumWanted()) {
       this.ensureGraph()
       if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume()
     }
@@ -176,9 +233,12 @@ export class HtmlAudioEngine implements PlaybackEngine {
   }
 
   destroy(): void {
+    ++this.loadSeq
     this.audio.pause()
     this.audio.removeAttribute('src')
     this.audio.load()
+    if (this.objectUrl) URL.revokeObjectURL(this.objectUrl)
+    this.objectUrl = null
     void this.ctx?.close()
   }
 }

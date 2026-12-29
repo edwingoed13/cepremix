@@ -13,6 +13,13 @@ interface AuthResponse {
   token: string
   user: User
 }
+/** Registro a la espera del código que se envió al correo. */
+export interface PendingRegistration {
+  pending: string
+  email: string
+  resend_in: number
+  expires_in: number
+}
 
 /**
  * Sesión requerida para entrar a la app. La cuenta sincroniza playlists, favoritos e
@@ -81,15 +88,47 @@ export const useAuthStore = defineStore('auth', () => {
     )
   }
 
+  /** `credential`: ID token que entrega el botón de Google; lo valida el servidor. */
+  async function loginWithGoogle(credential: string, code = ''): Promise<void> {
+    setSession(
+      await apiFetch<AuthResponse>('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential, code }),
+      }),
+    )
+  }
+
+  /** Devuelve el registro pendiente si hay que confirmar el correo; null si ya se entró. */
   async function register(p: {
     username: string
+    email: string
     password: string
     display_name?: string
     code?: string
-  }): Promise<void> {
+  }): Promise<PendingRegistration | null> {
+    const res = await apiFetch<AuthResponse | PendingRegistration>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(p),
+    })
+    if ('pending' in res) return res
+    setSession(res)
+    return null
+  }
+
+  async function verifyRegistration(pending: string, code: string): Promise<void> {
     setSession(
-      await apiFetch<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify(p) }),
+      await apiFetch<AuthResponse>('/api/auth/register/verify', {
+        method: 'POST',
+        body: JSON.stringify({ pending, code }),
+      }),
     )
+  }
+
+  function resendCode(pending: string): Promise<PendingRegistration> {
+    return apiFetch<PendingRegistration>('/api/auth/register/resend', {
+      method: 'POST',
+      body: JSON.stringify({ pending }),
+    })
   }
 
   async function updateProfile(display_name: string, avatar_style: string): Promise<void> {
@@ -110,5 +149,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
-  return { user, token, ready, isLoggedIn, uid, displayName, init, login, register, updateProfile, logout }
+  return { user, token, ready, isLoggedIn, uid, displayName, init, login, loginWithGoogle, register, verifyRegistration, resendCode, updateProfile, logout }
 })

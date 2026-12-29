@@ -2,13 +2,14 @@
 import { computed } from 'vue'
 import { Music2, Heart } from 'lucide-vue-next'
 import type { Track } from '@/entities/track'
+import ArtworkImage from './ArtworkImage.vue'
 
 /** Portada de playlist: mosaico 2×2 con las primeras carátulas (Spotify/Apple). */
 const props = defineProps<{ tracks?: Track[]; size?: number; liked?: boolean }>()
 
 const thumbs = computed(() => {
   const unique = [...new Map((props.tracks ?? []).map((t) => [t.thumbnail, t])).values()]
-  return unique.slice(0, 4).map((t) => t.thumbnail)
+  return unique.slice(0, 4)
 })
 </script>
 
@@ -18,9 +19,9 @@ const thumbs = computed(() => {
       <Heart :size="Math.round((size ?? 48) * 0.42)" fill="currentColor" />
     </template>
     <template v-else-if="thumbs.length >= 4">
-      <img v-for="(src, i) in thumbs" :key="i" :src="src" alt="" loading="lazy" class="q" />
+      <ArtworkImage v-for="(track, i) in thumbs" :key="i" :src="track.thumbnail" :video-id="track.id" alt="" class="q" />
     </template>
-    <img v-else-if="thumbs.length" :src="thumbs[0]" alt="" loading="lazy" class="one" />
+    <ArtworkImage v-else-if="thumbs.length" :src="thumbs[0]?.thumbnail" :video-id="thumbs[0]?.id" alt="" class="one" />
     <Music2 v-else :size="Math.round((size ?? 48) * 0.4)" />
   </span>
 </template>

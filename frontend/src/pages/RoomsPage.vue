@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { Plus, Radio, ServerCrash } from 'lucide-vue-next'
+import { Plus, Radio, ServerCrash, LogOut, Trash2 } from 'lucide-vue-next'
 import RoomCard from '@/features/rooms/RoomCard.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
-import { listRooms } from '@/features/rooms/rooms.api'
+import { deleteRoom, getOwnerToken, listRooms, type RoomSummary } from '@/features/rooms/rooms.api'
 import { useRoomActions } from '@/features/rooms/useRoomActions'
+import { useRoomStore } from '@/features/rooms/room.store'
+import { useUiStore } from '@/shared/lib/ui.store'
 
 const { openRoom, newRoom } = useRoomActions()
-const { data: rooms, isError, isLoading } = useQuery({
+const room = useRoomStore()
+const ui = useUiStore()
+const { data: rooms, isError, isLoading, refetch } = useQuery({
   queryKey: ['rooms'],
   queryFn: listRooms,
   refetchInterval: 15_000,
@@ -16,6 +20,36 @@ const { data: rooms, isError, isLoading } = useQuery({
 
 const liveRooms = computed(() => (rooms.value ?? []).filter((r) => r.listeners > 0))
 const quietRooms = computed(() => (rooms.value ?? []).filter((r) => r.listeners === 0))
+
+function isActiveRoom(id: string): boolean {
+  return room.roomId === id && room.active
+}
+
+function canDelete(id: string): boolean {
+  return id !== 'default' && !!getOwnerToken(id)
+}
+
+function leaveRoom(): void {
+  room.leave()
+  ui.toast('Saliste de la sala')
+}
+
+async function removeRoom(item: RoomSummary): Promise<void> {
+  const ok = await ui.confirmAction(`¿Eliminar la sala «${item.name}»?`, {
+    message: 'Se desconectará a todos los oyentes y se perderá la cola.',
+    confirmLabel: 'Eliminar sala',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await deleteRoom(item.id)
+    if (room.roomId === item.id) room.leave()
+    await refetch()
+    ui.toast('Sala eliminada')
+  } catch {
+    ui.toast('No se pudo eliminar la sala')
+  }
+}
 </script>
 
 <template>
@@ -46,7 +80,13 @@ const quietRooms = computed(() => (rooms.value ?? []).filter((r) => r.listeners 
           <h2><span class="live-dot" /> En vivo ahora</h2>
         </div>
         <div class="grid">
-          <RoomCard v-for="r in liveRooms" :key="r.id" :room="r" fluid @open="openRoom(r)" />
+          <article v-for="r in liveRooms" :key="r.id" class="room-cell">
+            <RoomCard :room="r" fluid @open="openRoom(r)" />
+            <div v-if="isActiveRoom(r.id) || canDelete(r.id)" class="room-tools">
+              <button v-if="isActiveRoom(r.id)" @click="leaveRoom"><LogOut :size="14" /> Salir</button>
+              <button v-if="canDelete(r.id)" class="danger" @click="removeRoom(r)"><Trash2 :size="14" /> Eliminar</button>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -55,7 +95,13 @@ const quietRooms = computed(() => (rooms.value ?? []).filter((r) => r.listeners 
           <h2>{{ liveRooms.length ? 'Otras salas' : 'Todas las salas' }}</h2>
         </div>
         <div class="grid">
-          <RoomCard v-for="r in quietRooms" :key="r.id" :room="r" fluid @open="openRoom(r)" />
+          <article v-for="r in quietRooms" :key="r.id" class="room-cell">
+            <RoomCard :room="r" fluid @open="openRoom(r)" />
+            <div v-if="isActiveRoom(r.id) || canDelete(r.id)" class="room-tools">
+              <button v-if="isActiveRoom(r.id)" @click="leaveRoom"><LogOut :size="14" /> Salir</button>
+              <button v-if="canDelete(r.id)" class="danger" @click="removeRoom(r)"><Trash2 :size="14" /> Eliminar</button>
+            </div>
+          </article>
           <RoomCard create fluid @open="newRoom()" />
         </div>
       </section>
@@ -85,6 +131,11 @@ const quietRooms = computed(() => (rooms.value ?? []).filter((r) => r.listeners 
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-5) var(--space-3);
 }
+.room-cell { min-width: 0; }
+.room-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.room-tools button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
+.room-tools button:hover { background: var(--surface-2); }
+.room-tools .danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 .sk {
   aspect-ratio: 1 / 1.25;
 }

@@ -8,6 +8,7 @@ import type { Track } from '@/entities/track'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import AlbumCard from '@/shared/ui/AlbumCard.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import { searchAll, albumTypeLabel, type MusicAlbum } from '@/features/search/search.api'
 import { GENRES, MOODS } from '@/features/search/browse'
 import { usePlayerStore } from '@/features/player/player.store'
@@ -160,19 +161,19 @@ function browse(query: string): void {
             <div class="top" :class="{ current: topIsCurrent }" role="button" tabindex="0" @click="openTop" @keydown.enter="openTop">
               <template v-if="top.type === 'artist'">
                 <span class="top-art round">
-                  <img v-if="top.artist.thumbnail" :src="top.artist.thumbnail" alt="" />
+                  <ArtworkImage v-if="top.artist.thumbnail" :src="top.artist.thumbnail" alt="" />
                   <UserRound v-else :size="48" />
                 </span>
                 <p class="top-t">{{ top.artist.name }}</p>
                 <p class="top-a"><span class="pill">Artista</span></p>
               </template>
               <template v-else-if="top.type === 'album'">
-                <img class="top-art" :src="top.album.cover ?? ''" alt="" />
+                <ArtworkImage class="top-art" :src="top.album.cover" alt="" />
                 <p class="top-t">{{ top.album.title }}</p>
                 <p class="top-a"><span class="pill">{{ albumTypeLabel(top.album.type) }}</span> {{ top.album.artist }}</p>
               </template>
               <template v-else>
-                <img class="top-art" :src="top.track.thumbnail" alt="" />
+                <ArtworkImage class="top-art" :src="top.track.thumbnail" :video-id="top.track.id" alt="" />
                 <p class="top-t">{{ top.track.title }}</p>
                 <p class="top-a"><span class="pill">Canción</span> {{ top.track.artist }}</p>
               </template>
@@ -215,7 +216,7 @@ function browse(query: string): void {
           <div class="hscroll">
             <button v-for="a in artists" :key="a.id" class="artist" :title="a.name" @click="browse(a.name)">
               <span class="artist-img">
-                <img v-if="a.thumbnail" :src="a.thumbnail" alt="" loading="lazy" />
+                <ArtworkImage v-if="a.thumbnail" :src="a.thumbnail" alt="" />
                 <UserRound v-else :size="40" />
               </span>
               <span class="artist-n">{{ a.name }}</span>
@@ -325,6 +326,9 @@ function browse(query: string): void {
   -webkit-appearance: none;
 }
 .clear {
+  min-width: 40px;
+  min-height: 40px;
+  margin-right: -8px;
   display: grid;
   place-items: center;
   background: none;

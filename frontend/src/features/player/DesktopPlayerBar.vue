@@ -23,6 +23,7 @@ import { useRoomStore } from '@/features/rooms/room.store'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { mmss } from '@/shared/lib/format'
 import MarqueeText from '@/shared/ui/MarqueeText.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 
 const player = usePlayerStore()
 const lib = useLibraryStore()
@@ -58,7 +59,7 @@ function toggleFav(): void {
     <!-- Izquierda: ahora suena -->
     <div class="now">
       <button class="art-btn" aria-label="Abrir reproductor" @click="player.openFull()">
-        <img class="art" :src="player.current?.thumbnail" :alt="player.current?.title" />
+        <ArtworkImage class="art" :src="player.current?.thumbnail" :video-id="player.current?.id" :alt="player.current?.title" loading="eager" />
       </button>
       <div class="meta">
         <MarqueeText class="t" :text="player.current?.title ?? ''" />

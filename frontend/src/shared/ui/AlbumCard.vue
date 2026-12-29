@@ -2,6 +2,7 @@
 import { Disc3 } from 'lucide-vue-next'
 import type { MusicAlbum } from '@/features/search/search.api'
 import { albumTypeLabel } from '@/features/search/search.api'
+import ArtworkImage from './ArtworkImage.vue'
 
 defineProps<{ album: MusicAlbum }>()
 const emit = defineEmits<{ select: [] }>()
@@ -10,7 +11,7 @@ const emit = defineEmits<{ select: [] }>()
 <template>
   <button class="album" :title="`${album.title} · ${album.artist}`" @click="emit('select')">
     <span class="cover">
-      <img v-if="album.cover" :src="album.cover" alt="" loading="lazy" />
+      <ArtworkImage v-if="album.cover" :src="album.cover" alt="" />
       <Disc3 v-else :size="40" />
     </span>
     <span class="t">{{ album.title }}</span>

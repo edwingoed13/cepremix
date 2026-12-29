@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Heart, ListMusic, Clock, Plus, Play, Trash2 } from 'lucide-vue-next'
+import { ArrowDownCircle, Heart, ListMusic, Clock, Plus, Play, Trash2 } from 'lucide-vue-next'
 import type { Track } from '@/entities/track'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
@@ -9,8 +9,10 @@ import PlaylistCover from '@/shared/ui/PlaylistCover.vue'
 import { useLibraryStore } from '@/features/library/library.store'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useUiStore } from '@/shared/lib/ui.store'
+import { isLocalTrack, saveLocalAudio } from '@/features/offline/local-audio'
+import { useOfflineStore } from '@/features/offline/offline.store'
 
-const tabs = ['Playlists', 'Favoritos', 'Historial'] as const
+const tabs = ['Playlists', 'Sin conexión', 'Favoritos', 'Historial'] as const
 type Tab = (typeof tabs)[number]
 
 const route = useRoute()
@@ -18,6 +20,64 @@ const router = useRouter()
 const lib = useLibraryStore()
 const player = usePlayerStore()
 const ui = useUiStore()
+const offline = useOfflineStore()
+const localTracks = computed(() => offline.tracks)
+const fileInput = ref<HTMLInputElement | null>(null)
+const importing = ref(false)
+
+async function refreshLocal(): Promise<void> {
+  try {
+    await offline.refresh()
+  } catch {
+    ui.toast('No se pudo abrir el almacenamiento del dispositivo')
+  }
+}
+onMounted(() => { void refreshLocal() })
+
+async function importAudio(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) return
+  importing.value = true
+  let saved = 0
+  try {
+    for (const file of files) {
+      await saveLocalAudio(file)
+      saved += 1
+    }
+    await refreshLocal()
+    if (saved && navigator.storage?.persist) void navigator.storage.persist().catch(() => false)
+    ui.toast(`${saved} archivo${saved === 1 ? '' : 's'} disponible${saved === 1 ? '' : 's'} sin conexión`)
+  } catch {
+    await refreshLocal()
+    ui.toast(`Se guardaron ${saved} de ${files.length} archivos. Revisa el espacio disponible.`)
+  } finally {
+    importing.value = false
+  }
+}
+
+async function removeLocal(track: Track): Promise<void> {
+  const ok = await ui.confirmAction(`¿Eliminar «${track.title}» del dispositivo?`, {
+    message: 'También dejará de estar disponible sin conexión.',
+    confirmLabel: 'Eliminar',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await offline.remove(track.id)
+    if (!isLocalTrack(track.id)) {
+      ui.toast('Descarga eliminada') // sigue en favoritos y playlists: se puede oír con conexión
+      return
+    }
+    lib.removeFromHistory(track.id)
+    lib.removeFromFavorites(track.id)
+    for (const playlist of lib.playlists) lib.removeTrackFromPlaylist(playlist.id, track.id)
+    ui.toast('Archivo eliminado')
+  } catch {
+    ui.toast('No se pudo eliminar el archivo')
+  }
+}
 
 const fromQuery = (): Tab => {
   const t = route.query.tab
@@ -32,11 +92,18 @@ watch(
 )
 function select(t: Tab): void {
   active.value = t
+  if (t === 'Sin conexión') void refreshLocal()
   void router.replace({ query: t === 'Playlists' ? {} : { tab: t } })
 }
 
 function play(list: Track[], i: number): void {
   player.playQueue(list, i)
+}
+async function downloadFavorites(): Promise<void> {
+  if (!navigator.onLine) return ui.toast('Necesitas conexión para descargar')
+  ui.toast('Descargando tus favoritos…')
+  const failed = await offline.downloadAll(lib.favorites)
+  ui.toast(failed ? `${failed} canciones no se pudieron descargar` : 'Favoritos disponibles sin conexión')
 }
 async function newPlaylist(): Promise<void> {
   const name = await ui.promptText('Nueva playlist', 'Mi playlist', { confirmLabel: 'Crear' })
@@ -130,6 +197,7 @@ async function clearHistory(): Promise<void> {
           <Play :size="22" fill="currentColor" />
         </button>
         <span class="count">{{ lib.favorites.length }} canciones</span>
+        <button class="icon-btn" aria-label="Descargar favoritos" title="Descargar favoritos" @click="downloadFavorites"><ArrowDownCircle :size="22" /></button>
       </div>
       <ul v-if="lib.favorites.length" class="list">
         <li v-for="(t, i) in lib.favorites" :key="t.id">
@@ -142,6 +210,26 @@ async function clearHistory(): Promise<void> {
         title="Sin favoritos todavía"
         hint="Toca el corazón en el reproductor"
       />
+    </template>
+
+    <!-- Archivos elegidos por el usuario, almacenados en este navegador -->
+    <template v-else-if="active === 'Sin conexión'">
+      <input ref="fileInput" class="file-input" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.webm" multiple @change="importAudio" />
+      <div class="offline-head">
+        <div>
+          <h2 class="history-title">Disponible sin conexión</h2>
+          <p class="history-count">Las canciones que escuchas se guardan aquí solas. También puedes añadir tus propios archivos.</p>
+        </div>
+        <button class="import-btn" :disabled="importing" @click="fileInput?.click()">
+          <Plus :size="18" /> {{ importing ? 'Guardando…' : 'Agregar archivos' }}
+        </button>
+      </div>
+      <ul v-if="localTracks.length" class="list">
+        <li v-for="(t, i) in localTracks" :key="t.id">
+          <TrackRow :track="t" show-more more-label="Eliminar del dispositivo" @select="play(localTracks, i)" @more="removeLocal(t)" />
+        </li>
+      </ul>
+      <EmptyState v-else :icon="ListMusic" title="Aún no hay música descargada" hint="Escucha una canción o toca ⋯ y «Descargar»" />
     </template>
 
     <!-- Historial -->
@@ -171,6 +259,10 @@ async function clearHistory(): Promise<void> {
 </template>
 
 <style scoped>
+.file-input { display: none; }
+.offline-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-4); }
+.import-btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 700; cursor: pointer; }
+.import-btn:disabled { opacity: .6; cursor: wait; }
 .top {
   display: flex;
   align-items: center;
@@ -217,7 +309,8 @@ async function clearHistory(): Promise<void> {
   margin: var(--space-4) 0 0;
   padding: 0;
   display: grid;
-  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 .pl {
   display: flex;

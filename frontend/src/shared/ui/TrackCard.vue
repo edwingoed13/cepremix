@@ -5,6 +5,7 @@ import type { Track } from '@/entities/track'
 import { usePlayerStore } from '@/features/player/player.store'
 import EqBars from './EqBars.vue'
 import { isLetterboxed } from '@/shared/lib/youtube'
+import ArtworkImage from './ArtworkImage.vue'
 
 const props = defineProps<{ track: Track; subtitle?: string }>()
 const emit = defineEmits<{ play: [] }>()
@@ -22,7 +23,7 @@ function onFab(): void {
   <div class="card" :class="{ current: isCurrent }">
     <button class="hit" :aria-label="`Reproducir ${track.title}`" @click="isCurrent ? player.openFull() : emit('play')">
       <span class="art-wrap">
-        <img class="art" :class="{ lb: isLetterboxed(track.thumbnail) }" :src="track.thumbnail" alt="" loading="lazy" />
+        <ArtworkImage class="art" :class="{ lb: isLetterboxed(track.thumbnail) }" :src="track.thumbnail" :video-id="track.id" alt="" />
         <span v-if="isCurrent" class="now"><EqBars :playing="player.isPlaying" :size="16" /></span>
       </span>
       <span class="title">{{ track.title }}</span>

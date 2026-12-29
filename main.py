@@ -33,6 +33,8 @@ DB_FILE = "db.json"
 ROOMS_FILE = "rooms.json"
 USERS_FILE = "users.json"
 SESSIONS_FILE = "sessions.json"
+ROOM_SESSION_TTL = 24 * 3600
+ROOM_WS_SEND_TIMEOUT = 3
 
 os.makedirs(MEDIA_DIR, exist_ok=True)
 if not os.path.exists(DB_FILE): open(DB_FILE, "w").write("{}")
@@ -54,7 +56,6 @@ def mmss(sec: float) -> str:
 
 # ---- DB y Locks ----
 _db_lock = asyncio.Lock()
-_rooms_lock = asyncio.Lock()
 _users_lock = asyncio.Lock()
 _sessions_lock = asyncio.Lock()
 
@@ -482,6 +483,7 @@ class Room:
         self.queue: List[str] = []
         self.player = PlayerState()
         self.connections: set[WebSocket] = set()
+        self.send_locks: Dict[WebSocket, asyncio.Lock] = {}
         self.members: Dict[WebSocket, str] = {}  # ws -> user_id (presencia en la sala)
         self.names: Dict[str, str] = {}  # user_id -> nombre visible (solo usuarios con cuenta)
         self.state_lock = asyncio.Lock()
@@ -496,38 +498,59 @@ class Room:
         db = db_read()
         cur = db.get(self.player.current_id) if self.player.current_id else None
         pos = self.player.pos()
+        duration = self.player.duration if cur else 0
         return {
             "playing": self.player.playing(),
             "position": pos,
             "positionLabel": mmss(pos),
-            "duration": (cur or {}).get("seconds", 0),
-            "durationLabel": mmss((cur or {}).get("seconds", 0)),
+            "duration": duration,
+            "durationLabel": mmss(duration),
             # artist/thumbnail: el que suena ya no está en la cola, así el cliente puede pintarlo bien
             "current": {
                 "id": cur["id"],
                 "title": cur["title"],
                 "artist": cur.get("uploader"),
                 "thumbnail": cur.get("thumbnail"),
-                "seconds": cur.get("seconds"),
+                "seconds": duration,
             } if cur else None,
         }
 
+    async def send_to(self, ws: WebSocket, payload: Dict[str, Any]):
+        # Evitar escrituras simultáneas sobre el mismo socket y cortar clientes lentos.
+        lock = self.send_locks.setdefault(ws, asyncio.Lock())
+        async with lock:
+            await asyncio.wait_for(ws.send_json(payload), timeout=ROOM_WS_SEND_TIMEOUT)
+
     async def broadcast(self, payload: Dict[str, Any]):
-        dead = []
-        for ws in list(self.connections):
+        listeners = list(self.connections)
+        results = await asyncio.gather(
+            *(self.send_to(ws, payload) for ws in listeners),
+            return_exceptions=True,
+        )
+        async def drop(ws: WebSocket):
+            self.remove_connection(ws)
             try:
-                await ws.send_json(payload)
+                await asyncio.wait_for(ws.close(code=1011), timeout=1)
             except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.connections.discard(ws)
+                pass
+        dead = [ws for ws, result in zip(listeners, results) if isinstance(result, BaseException)]
+        if dead:
+            await asyncio.gather(*(drop(ws) for ws in dead))
+
+    def remove_connection(self, ws: WebSocket):
+        self.connections.discard(ws)
+        self.send_locks.pop(ws, None)
+        member_id = self.members.pop(ws, None)
+        if member_id and member_id not in self.members.values():
+            self.names.pop(member_id, None)
 
 # Rooms activas en memoria
 rooms: Dict[str, Room] = {}
 rooms_lock = asyncio.Lock()
 
 async def get_or_create_room(room_id: str, user_id: Optional[str] = None,
-                             is_public: bool = True, password_hash: Optional[str] = None) -> Room:
+                             is_public: bool = True, password_hash: Optional[str] = None,
+                             must_exist: bool = False) -> Room:
     """Obtiene o crea una room"""
     # BLOQUEAR room problemática que causa conflictos con la cola
     if room_id == "Default Room":
@@ -550,6 +573,8 @@ async def get_or_create_room(room_id: str, user_id: Optional[str] = None,
                 )
                 room.queue = room_data.get("queue", [])
             else:
+                if must_exist:
+                    raise KeyError(room_id)
                 # Crear nueva room
                 room = Room(room_id, created_by=user_id, is_public=is_public, password_hash=password_hash)
                 # Guardar en disco
@@ -567,8 +592,14 @@ async def get_or_create_room(room_id: str, user_id: Optional[str] = None,
 
 async def save_room_state(room: Room):
     """Guarda el estado de una room a disco"""
-    async with _rooms_lock:
+    # Compartir el lock con create/delete evita recrear una sala cuando un
+    # comando WebSocket termina de guardarse después de su eliminación.
+    async with rooms_lock:
+        if rooms.get(room.id) is not room:
+            return
         all_rooms = rooms_read()
+        if room.id not in all_rooms:
+            return
         all_rooms[room.id] = {
             "id": room.id,
             "name": room.name,
@@ -867,7 +898,7 @@ async def cleanup_old_sessions():
                 # Eliminar sesiones mayores a 24 horas
                 old_tokens = [
                     token for token, data in sessions.items()
-                    if current_time - data.get("created_at", 0) > 86400
+                    if current_time - data.get("created_at", 0) > ROOM_SESSION_TTL
                 ]
                 for token in old_tokens:
                     del sessions[token]
@@ -1943,12 +1974,13 @@ async def api_delete_room(room_id: str, owner_token: str = Body("", embed=True))
         if room_id in rooms:
             # Cerrar todas las conexiones WebSocket de esta room
             room = rooms[room_id]
-            for ws in list(room.connections):
+            async def notify_and_close(ws: WebSocket):
                 try:
-                    await ws.send_json({"type": "room_deleted", "data": {"message": "Esta room ha sido eliminada"}})
-                    await ws.close(code=4404)
-                except:
+                    await room.send_to(ws, {"type": "room_deleted", "data": {"message": "Esta room ha sido eliminada"}})
+                    await asyncio.wait_for(ws.close(code=4404), timeout=3)
+                except Exception:
                     pass
+            await asyncio.gather(*(notify_and_close(ws) for ws in list(room.connections)))
             del rooms[room_id]
 
         # Eliminar del archivo
@@ -1965,6 +1997,10 @@ def index():
     return FileResponse(idx if os.path.isfile(idx) else "index.html")
 
 # -------- WebSocket con Rooms --------
+def _reject_json_constant(value: str):
+    raise ValueError(f"Constante JSON no válida: {value}")
+
+
 @app.websocket("/ws/{room_id}")
 async def ws_room_endpoint(ws: WebSocket, room_id: str):
     await ws.accept()
@@ -1974,6 +2010,10 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
 
     # Verificar acceso a la room
     all_rooms = rooms_read()
+    # La ruta legacy /ws debe funcionar también en una instalación sin salas guardadas.
+    if room_id == "default" and room_id not in all_rooms:
+        await get_or_create_room("default")
+        all_rooms = rooms_read()
     # Códigos de cierre propios (4xxx): le dicen al cliente que NO reintente la conexión.
     #   4404 = la sala no existe · 4403 = acceso denegado (sala privada sin token válido)
     if room_id not in all_rooms:
@@ -1994,37 +2034,59 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
             await ws.close(code=4403)
             return
 
-        # Validar token
-        sessions = sessions_read()
-        if session_token not in sessions:
+        # Validar al conectar, sin esperar a la limpieza horaria de sesiones.
+        async with _sessions_lock:
+            session = sessions_read().get(session_token)
+        if not session:
             print(f"[WS] Rechazado: token inválido")
             await ws.send_json({"type":"access_denied","data":{"message":"Token de sesión inválido"}})
             await ws.close(code=4403)
             return
 
         # Verificar que el token sea para esta room
-        if sessions[session_token].get("room_id") != room_id:
+        if session.get("room_id") != room_id:
             print(f"[WS] Rechazado: token para otra room")
             await ws.send_json({"type":"access_denied","data":{"message":"Token no válido para esta room"}})
             await ws.close(code=4403)
             return
+        try:
+            expired = time.time() - float(session.get("created_at", 0)) > ROOM_SESSION_TTL
+        except (TypeError, ValueError):
+            expired = True
+        if expired:
+            await ws.send_json({"type":"access_denied","data":{"message":"Sesión de sala caducada"}})
+            await ws.close(code=4403)
+            return
 
-    print(f"[WS] Conexión aceptada a room {room_id}")
+    # Una eliminación concurrente no debe recrear la sala al conectar.
+    try:
+        room = await get_or_create_room(room_id, must_exist=True)
+    except KeyError:
+        await ws.send_json({"type":"room_not_found","data":{"message":"Room no encontrada"}})
+        await ws.close(code=4404)
+        return
 
-    # Obtener o crear la room
-    room = await get_or_create_room(room_id)
-    room.connections.add(ws)
     # Con sesión iniciada (token) usamos la cuenta: id estable + nombre visible en la sala
     account = accounts.user_from_token(ws.query_params.get("token"))
     member_id = account["id"] if account else (ws.query_params.get("user_id") or f"anon-{id(ws)}")
-    room.members[ws] = member_id
-    if account:
-        room.names[member_id] = account["display_name"]
-    await room_broadcast_presence(room)
+    async with rooms_lock:
+        still_exists = rooms.get(room_id) is room
+        if still_exists:
+            room.connections.add(ws)
+            room.members[ws] = member_id
+            if account:
+                room.names[member_id] = account["display_name"]
+    if not still_exists:
+        await ws.send_json({"type":"room_not_found","data":{"message":"Room no encontrada"}})
+        await ws.close(code=4404)
+        return
+
+    print(f"[WS] Conexión aceptada a room {room_id}")
 
     try:
+        await room_broadcast_presence(room)
         # Enviar estado inicial de la room
-        await ws.send_json({"type":"state","data":{
+        await room.send_to(ws, {"type":"state","data":{
             **room.public_state(),
             "queue": await room.get_queue_detailed(),
             "room_id": room_id,
@@ -2033,7 +2095,24 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
         }})
 
         while True:
-            msg = await ws.receive_json()
+            packet = await ws.receive()
+            if packet["type"] == "websocket.disconnect":
+                break
+            raw = packet.get("text")
+            if raw is None:
+                await room.send_to(ws, {"type": "error", "data": {"message": "Se esperaba un mensaje JSON de texto"}})
+                continue
+            if len(raw) > 65536:
+                await ws.close(code=1009)
+                break
+            try:
+                msg = json.loads(raw, parse_constant=_reject_json_constant)
+            except (ValueError, TypeError):
+                await room.send_to(ws, {"type": "error", "data": {"message": "JSON inválido"}})
+                continue
+            if not isinstance(msg, dict) or not isinstance(msg.get("type"), str):
+                await room.send_to(ws, {"type": "error", "data": {"message": "El mensaje debe incluir un tipo"}})
+                continue
             t = msg.get("type")
             if t == "player:update_duration":  # Solo log para este comando específico
                 print(f"[DEBUG] WebSocket received: type={t}, msg={msg}")
@@ -2043,7 +2122,7 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
                 url_or_id = msg.get("urlOrId") or msg.get("id")
                 hybrid_mode = msg.get("hybrid", False)  # Nuevo parámetro para modo híbrido
                 if not url_or_id:
-                    await ws.send_json({"type":"error","data":{"message":"urlOrId requerido"}});
+                    await room.send_to(ws, {"type":"error","data":{"message":"urlOrId requerido"}});
                     continue
                 try:
                     if hybrid_mode:
@@ -2082,12 +2161,12 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
                                 # Guardar en base de datos
                                 db[url_or_id] = rec
                                 db_write(db)
-                        await ws.send_json({"type":"ok","data":{"action":"queue:add","id":rec["id"]}})
+                        await room.send_to(ws, {"type":"ok","data":{"action":"queue:add","id":rec["id"]}})
                     else:
                         # Modo tradicional: procesar con yt-dlp
                         rec = await ensure_track(url_or_id)
                         if rec.get("mode") == "unavailable":
-                            await ws.send_json({
+                            await room.send_to(ws, {
                                 "type":"warning",
                                 "data":{
                                     "message":"Track agregado pero puede no reproducirse debido a restricciones de YouTube",
@@ -2096,34 +2175,52 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
                                 }
                             })
                         else:
-                            await ws.send_json({"type":"ok","data":{"action":"queue:add","id":rec["id"]}})
+                            await room.send_to(ws, {"type":"ok","data":{"action":"queue:add","id":rec["id"]}})
                     await room_enqueue_track(room, rec["id"])
                 except Exception as e:
                     error_msg = str(e)
                     if "Servicio temporalmente no disponible" in error_msg:
                         error_msg = "YouTube está bloqueando las solicitudes. Intenta más tarde."
-                    await ws.send_json({"type":"error","data":{"message":error_msg}})
+                    await room.send_to(ws, {"type":"error","data":{"message":error_msg}})
 
             elif t == "player:play":
                 # print(f"[DEBUG] Received player:play command: {msg}")  # Comentado
-                await room_cmd_play(room, msg.get("at"))
+                at = msg.get("at")
+                try:
+                    at = None if at is None else float(at)
+                    if at is not None and not math.isfinite(at): raise ValueError()
+                except (TypeError, ValueError):
+                    await room.send_to(ws, {"type": "error", "data": {"message": "Posición inválida"}})
+                    continue
+                await room_cmd_play(room, at)
                 # print(f"[DEBUG] Completed player:play command")  # Comentado
             elif t == "player:pause":
                 await room_cmd_pause(room)
             elif t == "player:seek":
-                await room_cmd_seek(room, float(msg.get("at") or 0))
+                try:
+                    at = float(msg.get("at") or 0)
+                    if not math.isfinite(at): raise ValueError()
+                except (TypeError, ValueError):
+                    await room.send_to(ws, {"type": "error", "data": {"message": "Posición inválida"}})
+                    continue
+                await room_cmd_seek(room, at)
             elif t == "player:next":
                 await room_cmd_next(room)
             elif t == "player:update_duration":
                 # Comando para que el cliente actualice la duración real detectada
                 print(f"[DEBUG] Received player:update_duration command: {msg}")
-                new_duration = float(msg.get("duration", 0))
+                try:
+                    new_duration = float(msg.get("duration", 0))
+                    if not math.isfinite(new_duration): raise ValueError()
+                except (TypeError, ValueError):
+                    await room.send_to(ws, {"type": "error", "data": {"message": "Duración inválida"}})
+                    continue
                 print(f"[DEBUG] Parsed duration: {new_duration}s, current server duration: {room.player.duration}s")
-                if new_duration > 0 and room.player.current_id:
+                if 0 < new_duration <= 86400 and room.player.current_id:
                     print(f"[DURATION-UPDATE] Client detected real duration: {new_duration}s (was: {room.player.duration}s)")
                     # Solo actualizar si es significativamente diferente y mejor que placeholder
                     if (room.player.duration in [180, 240] or
-                        abs(room.player.duration - new_duration) > 2):
+                        (new_duration not in [180, 240] and abs(room.player.duration - new_duration) > 2)):
                         room.player.duration = new_duration
                         print(f"[DURATION-UPDATE] Server duration updated to {new_duration}s")
                         await room_broadcast_state(room)
@@ -2131,12 +2228,16 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
                         print(f"[DURATION-UPDATE] Duration not updated - not significant difference")
                 else:
                     print(f"[DURATION-UPDATE] Command ignored - new_duration: {new_duration}, current_id: {room.player.current_id}")
+            elif t == "heartbeat:ping":
+                await room.send_to(ws, {"type": "heartbeat:pong", "data": {}})
             elif t == "state:get":
-                await ws.send_json({"type":"state","data":{
+                await room.send_to(ws, {"type":"state","data":{
                     **room.public_state(),
                     "queue": await room.get_queue_detailed(),
                     "room_id": room_id
                 }})
+            else:
+                await room.send_to(ws, {"type": "error", "data": {"message": "Comando desconocido"}})
 
     except WebSocketDisconnect:
         pass
@@ -2144,8 +2245,7 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
         # Mensaje malformado u otro error: no dejar al cliente como oyente fantasma.
         print(f"[WS] Conexión cerrada por error en room {room_id}: {e}")
     finally:
-        room.connections.discard(ws)
-        room.members.pop(ws, None)
+        room.remove_connection(ws)
         await room_broadcast_presence(room)
 
 # WebSocket legacy (default room) para compatibilidad con frontend actual

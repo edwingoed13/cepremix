@@ -1,13 +1,39 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, Heart, Plus, Trash2 } from 'lucide-vue-next'
+import { ArrowDownCircle, Check, Heart, Plus, Trash2 } from 'lucide-vue-next'
 import AppSheet from '@/shared/ui/AppSheet.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { useLibraryStore } from '@/features/library/library.store'
+import { useOfflineStore } from '@/features/offline/offline.store'
+import { isLocalTrack, storedIds } from '@/features/offline/local-audio'
 
 const ui = useUiStore()
 const lib = useLibraryStore()
 const isFavorite = computed(() => !!ui.addTarget && lib.isFavorite(ui.addTarget.id))
+const offline = useOfflineStore()
+const isStored = computed(() => !!ui.addTarget && storedIds.has(ui.addTarget.id))
+async function toggleDownload(): Promise<void> {
+  const track = ui.addTarget
+  if (!track) return
+  ui.closeAddToPlaylist()
+  try {
+    if (storedIds.has(track.id)) {
+      await offline.remove(track.id)
+      ui.toast('Descarga eliminada')
+      return
+    }
+    if (!navigator.onLine) {
+      ui.toast('Necesitas conexión para descargar')
+      return
+    }
+    ui.toast('Descargando…')
+    await offline.download(track)
+    ui.toast(`«${track.title}» disponible sin conexión`)
+  } catch (error) {
+    ui.toast(error instanceof Error ? error.message : 'No se pudo descargar')
+  }
+}
 const removeLabel = computed(() => {
   switch (ui.addContext.kind) {
     case 'favorites':
@@ -75,7 +101,7 @@ async function createAndAdd(): Promise<void> {
 <template>
   <AppSheet :open="!!ui.addTarget" title="Opciones de canción" @close="ui.closeAddToPlaylist()">
     <div v-if="ui.addTarget" class="track-preview">
-      <img :src="ui.addTarget.thumbnail" alt="" />
+      <ArtworkImage :src="ui.addTarget.thumbnail" :video-id="ui.addTarget.id" alt="" />
       <span class="track-copy">
         <strong>{{ ui.addTarget.title }}</strong>
         <small>{{ ui.addTarget.artist }}</small>
@@ -85,6 +111,10 @@ async function createAndAdd(): Promise<void> {
       <Heart :size="18" :fill="isFavorite ? 'currentColor' : 'none'" />
       <span>{{ isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos' }}</span>
       <Check v-if="isFavorite" :size="16" class="check" />
+    </button>
+    <button v-if="!isLocalTrack(ui.addTarget?.id ?? '')" class="opt" @click="toggleDownload">
+      <ArrowDownCircle :size="18" />
+      <span>{{ isStored ? 'Eliminar descarga' : 'Descargar para escuchar sin conexión' }}</span>
     </button>
     <button v-if="removeLabel" class="opt remove" @click="removeFromCurrentList">
       <Trash2 :size="18" />

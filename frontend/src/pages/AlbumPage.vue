@@ -6,6 +6,7 @@ import { ChevronLeft, Play, Pause, Shuffle, Disc3, ServerCrash } from 'lucide-vu
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import AlbumCard from '@/shared/ui/AlbumCard.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import { getAlbum, albumTypeLabel, type MusicAlbum } from '@/features/search/search.api'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useRoomStore } from '@/features/rooms/room.store'
@@ -74,7 +75,7 @@ function openAlbum(a: MusicAlbum): void {
         </button>
         <div class="hero-main">
           <span class="cover">
-            <img v-if="album?.cover" :src="album.cover" alt="" />
+            <ArtworkImage v-if="album?.cover" :src="album.cover" alt="" />
             <Disc3 v-else :size="64" />
           </span>
           <div class="hero-txt">

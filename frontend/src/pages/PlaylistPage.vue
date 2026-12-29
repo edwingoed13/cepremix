@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChevronLeft, Play, Pause, Shuffle, Trash2, ListMusic, Pencil } from 'lucide-vue-next'
+import { ArrowDownCircle, ChevronLeft, Play, Pause, Shuffle, Trash2, ListMusic, Pencil } from 'lucide-vue-next'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import PlaylistCover from '@/shared/ui/PlaylistCover.vue'
 import { useLibraryStore } from '@/features/library/library.store'
 import { usePlayerStore } from '@/features/player/player.store'
+import { useOfflineStore } from '@/features/offline/offline.store'
+import { storedIds } from '@/features/offline/local-audio'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { getDominantColor } from '@/shared/lib/color'
 
@@ -50,7 +52,19 @@ function shufflePlay(): void {
   const pl = playlist.value
   if (!pl?.tracks.length) return
   if (!player.shuffle) player.toggleShuffle()
-  playAll(Math.floor(Math.random() * pl.tracks.length))
+  const playable = pl.tracks.filter((t) => navigator.onLine || storedIds.has(t.id))
+  const pick = playable[Math.floor(Math.random() * playable.length)]
+  playAll(pick ? pl.tracks.indexOf(pick) : 0)
+}
+const offline = useOfflineStore()
+const allStored = computed(() => !!playlist.value?.tracks.every((t) => storedIds.has(t.id)))
+async function downloadPlaylist(): Promise<void> {
+  const pl = playlist.value
+  if (!pl) return
+  if (!navigator.onLine) return ui.toast('Necesitas conexión para descargar')
+  ui.toast('Descargando playlist…')
+  const failed = await offline.downloadAll(pl.tracks)
+  ui.toast(failed ? `${failed} canciones no se pudieron descargar` : 'Playlist disponible sin conexión')
 }
 async function renamePlaylist(): Promise<void> {
   const pl = playlist.value
@@ -105,6 +119,9 @@ async function removePlaylist(): Promise<void> {
         </button>
         <button v-if="playlist.tracks.length" class="icon-btn muted" aria-label="Reproducir en aleatorio" title="Aleatorio" @click="shufflePlay">
           <Shuffle :size="24" />
+        </button>
+        <button v-if="playlist.tracks.length" class="icon-btn muted" :class="{ on: allStored }" :aria-label="allStored ? 'Playlist descargada' : 'Descargar playlist'" :title="allStored ? 'Descargada' : 'Descargar'" @click="downloadPlaylist">
+          <ArrowDownCircle :size="24" />
         </button>
         <span class="spacer" />
         <button class="icon-btn muted" aria-label="Renombrar playlist" title="Renombrar playlist" @click="renamePlaylist">

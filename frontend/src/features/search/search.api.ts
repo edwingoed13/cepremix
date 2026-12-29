@@ -65,8 +65,8 @@ export interface MusicAlbumDetail extends MusicAlbum {
   related: MusicAlbum[]
 }
 
-export function musicSearch(q: string): Promise<MusicSearchResult> {
-  return apiFetch<MusicSearchResult>(`/api/music/search?q=${encodeURIComponent(q.trim())}`)
+export function musicSearch(q: string, scope: 'all' | 'tracks' = 'all'): Promise<MusicSearchResult> {
+  return apiFetch<MusicSearchResult>(`/api/music/search?q=${encodeURIComponent(q.trim())}${scope === 'tracks' ? '&scope=tracks' : ''}`)
 }
 
 export function getAlbum(id: string): Promise<MusicAlbumDetail> {
@@ -95,6 +95,20 @@ export async function searchAll(q: string): Promise<MusicSearchResult> {
   }
   const songs = await searchTracks(term)
   return { ...empty, source: 'youtube', songs, top: songs[0] ? { type: 'song', track: songs[0] } : null }
+}
+
+/** Búsqueda breve para la cola compartida; reutiliza la API con menos categorías. */
+export async function searchRoomTracks(q: string): Promise<Track[]> {
+  const term = q.trim()
+  if (!term) return []
+  try {
+    const result = await musicSearch(term, 'tracks')
+    const tracks = [...result.songs, ...result.videos]
+    if (tracks.length) return [...new Map(tracks.map((track) => [track.id, track])).values()]
+  } catch {
+    /* si YouTube Music falla, usar la búsqueda clásica */
+  }
+  return searchTracks(term)
 }
 
 export async function searchTracks(q: string): Promise<Track[]> {

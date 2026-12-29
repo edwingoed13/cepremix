@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Track } from '@/entities/track'
-import { MoreHorizontal, Play } from 'lucide-vue-next'
+import { useOnline } from '@vueuse/core'
+import { ArrowDownCircle, MoreHorizontal, Play } from 'lucide-vue-next'
 import { mmss } from '@/shared/lib/format'
 import { usePlayerStore } from '@/features/player/player.store'
 import EqBars from './EqBars.vue'
 import { isLetterboxed } from '@/shared/lib/youtube'
+import ArtworkImage from './ArtworkImage.vue'
+import { storedIds } from '@/features/offline/local-audio'
 
 const props = defineProps<{
   track: Track
@@ -21,13 +24,15 @@ const emit = defineEmits<{ select: []; more: [] }>()
 
 const player = usePlayerStore()
 // Ojo: las props booleanas ausentes valen false (no undefined), por eso OR y no ??
+const online = useOnline()
+const stored = computed(() => storedIds.has(props.track.id))
 const isCurrent = computed(() => props.active || player.current?.id === props.track.id)
 </script>
 
 <template>
   <div
     class="row"
-    :class="{ current: isCurrent, dense, numbered: index !== undefined }"
+    :class="{ current: isCurrent, dense, numbered: index !== undefined, unavailable: !online && !stored }"
     role="button"
     tabindex="0"
     @click="emit('select')"
@@ -41,12 +46,12 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
       </template>
     </span>
     <span class="art-wrap">
-      <img class="art" :class="{ lb: isLetterboxed(track.thumbnail) }" :src="track.thumbnail" alt="" loading="lazy" />
+      <ArtworkImage class="art" :class="{ lb: isLetterboxed(track.thumbnail) }" :src="track.thumbnail" :video-id="track.id" alt="" />
       <span v-if="isCurrent && index === undefined" class="eq-ov"><EqBars :playing="player.isPlaying" /></span>
     </span>
     <div class="meta">
       <p class="title">{{ track.title }}</p>
-      <p class="artist">{{ track.artist }}</p>
+      <p class="artist"><ArrowDownCircle v-if="stored" class="saved" :size="13" aria-label="Disponible sin conexión" />{{ track.artist }}</p>
     </div>
     <span v-if="track.durationSec" class="dur" :class="{ always: !showMore }">{{ mmss(track.durationSec) }}</span>
     <button
@@ -149,6 +154,8 @@ const isCurrent = computed(() => props.active || player.current?.id === props.tr
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.saved { display: inline-block; margin-right: 5px; vertical-align: -2px; color: var(--accent); }
+.unavailable { opacity: .42; }
 .dur {
   display: none;
   flex-shrink: 0;

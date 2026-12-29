@@ -3,6 +3,8 @@ import { Play, Pause, SkipForward } from 'lucide-vue-next'
 import { usePlayerStore } from './player.store'
 import { useRoomStore } from '@/features/rooms/room.store'
 import MarqueeText from '@/shared/ui/MarqueeText.vue'
+import { isLetterboxed } from '@/shared/lib/youtube'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 
 const player = usePlayerStore()
 const room = useRoomStore()
@@ -17,7 +19,7 @@ const room = useRoomStore()
     @click="player.openFull()"
     @keydown.enter="player.openFull()"
   >
-    <img class="art" :src="player.current?.thumbnail" :alt="player.current?.title" />
+    <span class="art"><ArtworkImage :class="{ lb: isLetterboxed(player.current?.thumbnail) }" :src="player.current?.thumbnail" :video-id="player.current?.id" :alt="player.current?.title" loading="eager" /></span>
     <div class="meta">
       <MarqueeText class="title" :text="player.current?.title ?? ''" />
       <p v-if="room.active" class="artist room">
@@ -54,9 +56,7 @@ const room = useRoomStore()
   height: var(--mini-h);
   padding: 0 var(--space-2) 0 var(--space-2);
   /* Cápsula de vidrio teñida con el color de la carátula */
-  background: color-mix(in srgb, var(--ambient) 22%, var(--glass));
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  background: color-mix(in srgb, var(--ambient) 34%, var(--bg-elev));
   border: 1px solid var(--border-strong);
   border-radius: 16px;
   box-shadow: var(--shadow-2);
@@ -70,10 +70,11 @@ const room = useRoomStore()
   width: 44px;
   height: 44px;
   border-radius: 9px;
-  object-fit: cover;
+  overflow: hidden;
   flex-shrink: 0;
   box-shadow: var(--shadow-1);
 }
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .meta {
   flex: 1;
   min-width: 0;
@@ -104,8 +105,8 @@ const room = useRoomStore()
   color: var(--text);
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
 }
 .ctrl:active {

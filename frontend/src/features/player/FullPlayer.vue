@@ -19,7 +19,6 @@ import { computed, ref } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { usePlayerStore } from './player.store'
-import { ambientColor } from './ambient'
 import { useLibraryStore } from '@/features/library/library.store'
 import { useRoomStore } from '@/features/rooms/room.store'
 import { useUiStore } from '@/shared/lib/ui.store'
@@ -28,6 +27,7 @@ import { isLetterboxed } from '@/shared/lib/youtube'
 import AudioSpectrum from './AudioSpectrum.vue'
 import MarqueeText from '@/shared/ui/MarqueeText.vue'
 import TrackRow from '@/shared/ui/TrackRow.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 
 const player = usePlayerStore()
 const lib = useLibraryStore()
@@ -101,8 +101,8 @@ function onTouchEnd(): void {
   >
     <!-- Fondo "vivo": la carátula difuminada se mueve lentamente (Apple Music) -->
     <div class="living" aria-hidden="true">
-      <img v-if="art" class="blob b1" :src="art" alt="" />
-      <img v-if="art" class="blob b2" :src="art" alt="" />
+      <ArtworkImage v-if="art" class="blob b1" :src="art" :video-id="player.current?.id" alt="" />
+      <ArtworkImage v-if="art" class="blob b2" :src="art" :video-id="player.current?.id" alt="" />
     </div>
     <div class="scrim" />
 
@@ -134,7 +134,7 @@ function onTouchEnd(): void {
           <!-- Carátula (se encoge al pausar, como Apple Music) o la cola en móvil -->
           <div v-if="!showQueue || isDesktop" class="art-wrap">
             <div class="art" :class="{ paused: !player.isPlaying }">
-              <img :class="{ lb: isLetterboxed(art) }" :src="art" :alt="player.current?.title" />
+              <ArtworkImage :class="{ lb: isLetterboxed(art) }" :src="art" :video-id="player.current?.id" :alt="player.current?.title" loading="eager" />
             </div>
           </div>
           <div v-else class="queue queue--inline">
@@ -160,7 +160,7 @@ function onTouchEnd(): void {
             </button>
           </div>
 
-          <AudioSpectrum :playing="player.isPlaying" :color="ambientColor ?? undefined" />
+          <AudioSpectrum v-if="isDesktop || !showQueue" :playing="player.isPlaying" />
 
           <div class="scrubber">
             <input
@@ -383,8 +383,8 @@ function onTouchEnd(): void {
   place-items: center;
 }
 .art {
-  width: min(84vw, 360px, 100%);
-  max-height: 100%;
+  height: min(100%, 84vw, 360px);
+  max-width: 100%;
   aspect-ratio: 1;
   border-radius: 18px;
   overflow: hidden;
@@ -528,7 +528,7 @@ function onTouchEnd(): void {
     margin: 0 auto;
   }
   .art {
-    width: min(46vh, 440px);
+    height: min(100%, 46vh, 440px);
   }
   .queue--side {
     flex: 1;
@@ -540,6 +540,41 @@ function onTouchEnd(): void {
     align-self: stretch;
     margin-top: var(--space-4);
   }
+}
+/* Móvil apaisado: carátula a la izquierda, controles a la derecha */
+@media (orientation: landscape) and (max-height: 520px) {
+  .inner {
+    padding: calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + var(--space-6))
+      calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + var(--space-6));
+  }
+  .player-col {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    gap: 6px var(--space-6);
+    max-width: none;
+    padding-top: 0;
+  }
+  .art-wrap,
+  .queue--inline {
+    grid-row: 1 / -1;
+    min-height: 0;
+  }
+  .info,
+  .player-col > :deep(.spectrum),
+  .scrubber,
+  .controls {
+    grid-column: 2;
+  }
+  .player-col > :deep(.spectrum) {
+    height: 100%;
+    min-height: 0;
+  }
+  .scrubber { grid-row: 3; }
+  .controls { grid-row: 4; }
+  .volume { display: none; }
+  .play { width: 54px; height: 54px; }
 }
 @media (max-height: 700px) {
   .player-col {

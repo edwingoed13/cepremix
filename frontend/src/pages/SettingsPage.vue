@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   Sun,
   Moon,
@@ -18,6 +18,8 @@ import {
   Music2,
   Disc3,
   Sparkles,
+  ArrowDownCircle,
+  Trash2,
 } from 'lucide-vue-next'
 import { RouterLink, useRouter } from 'vue-router'
 import { theme, toggleTheme } from '@/shared/lib/theme'
@@ -25,6 +27,7 @@ import { useUiStore } from '@/shared/lib/ui.store'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
 import { useAuthStore } from '@/features/auth/auth.store'
+import { useOfflineStore } from '@/features/offline/offline.store'
 import UserAvatar from '@/shared/ui/UserAvatar.vue'
 
 const ui = useUiStore()
@@ -33,12 +36,24 @@ const lib = useLibraryStore()
 const auth = useAuthStore()
 const router = useRouter()
 
-const realSpectrum = ref(localStorage.getItem('spectrum') === 'real')
+const realSpectrum = computed(() => player.spectrumEnabled)
 function toggleSpectrum(): void {
-  realSpectrum.value = !realSpectrum.value
-  localStorage.setItem('spectrum', realSpectrum.value ? 'real' : 'off')
-  if (realSpectrum.value) player.enableAnalyser() // engancha al instante al audio en curso
-  ui.toast(realSpectrum.value ? 'Espectro real activado' : 'Espectro estilizado')
+  player.setSpectrumEnabled(!realSpectrum.value)
+  ui.toast(realSpectrum.value ? 'El espectro seguirá la música' : 'Espectro decorativo')
+}
+
+const offline = useOfflineStore()
+const usedMb = computed(() => Math.round(offline.usedBytes / 1024 / 1024))
+async function clearDownloads(): Promise<void> {
+  if (!offline.downloads.length) return
+  const ok = await ui.confirmAction('¿Eliminar todas las descargas?', {
+    message: 'Tus archivos propios, favoritos y playlists se conservan.',
+    confirmLabel: 'Eliminar',
+    danger: true,
+  })
+  if (!ok) return
+  await offline.clearDownloads()
+  ui.toast('Descargas eliminadas')
 }
 
 const editing = ref(false)
@@ -160,9 +175,26 @@ async function logout(): Promise<void> {
         <span class="ic"><BarChart3 :size="18" /></span>
         <span class="label">
           Espectro real
-          <small>Sigue las frecuencias reales; puede cortar el audio en segundo plano</small>
+          <small>Las barras siguen la música. En iPhone puede cortar el audio con la pantalla bloqueada</small>
         </span>
         <span class="switch" :class="{ on: realSpectrum }" aria-hidden="true"><i /></span>
+      </li>
+    </ul>
+
+    <p class="group-h">Sin conexión</p>
+    <ul class="settings">
+      <li class="item" role="switch" tabindex="0" :aria-checked="offline.autoSave" @click="offline.setAutoSave(!offline.autoSave)" @keydown.enter="offline.setAutoSave(!offline.autoSave)">
+        <span class="ic"><ArrowDownCircle :size="18" /></span>
+        <span class="label">
+          Guardar lo que escucho
+          <small>Para volver a oírlo sin internet en este dispositivo</small>
+        </span>
+        <span class="switch" :class="{ on: offline.autoSave }" aria-hidden="true"><i /></span>
+      </li>
+      <li class="item" role="button" tabindex="0" @click="clearDownloads" @keydown.enter="clearDownloads">
+        <span class="ic"><Trash2 :size="18" /></span>
+        <span class="label">Eliminar descargas <small>{{ offline.downloads.length }} canciones · {{ usedMb }} MB</small></span>
+        <ChevronRight :size="16" class="chev" />
       </li>
     </ul>
 
@@ -205,6 +237,7 @@ async function logout(): Promise<void> {
 .account {
   margin-top: var(--space-5);
 }
+.sync svg { flex: none; }
 .sync {
   display: flex;
   align-items: center;

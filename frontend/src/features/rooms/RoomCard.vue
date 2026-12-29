@@ -5,6 +5,7 @@ import type { RoomSummary } from './rooms.api'
 import { roomGradient } from './useRoomActions'
 import { useRoomStore } from './room.store'
 import { isLetterboxed } from '@/shared/lib/youtube'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 
 const props = defineProps<{ room?: RoomSummary; create?: boolean; fluid?: boolean }>()
 const emit = defineEmits<{ open: [] }>()
@@ -24,13 +25,13 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
 
   <button v-else-if="room" class="rc" :class="{ fluid, mine: isMine }" @click="emit('open')">
     <span class="cover" :style="{ background: bg }">
-      <img
+      <ArtworkImage
         v-if="room.now_playing"
         class="cover-img"
         :class="{ lb: isLetterboxed(room.now_playing.thumbnail) }"
         :src="room.now_playing.thumbnail"
+        :video-id="room.now_playing.id"
         alt=""
-        loading="lazy"
       />
       <span class="shade" />
       <span class="badges">

@@ -6,6 +6,7 @@ import { useUiStore } from '@/shared/lib/ui.store'
 import { apiFetch } from '@/shared/lib/api'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { deleteRoom, getOwnerToken } from './rooms.api'
+import { isLocalTrack } from '@/features/offline/local-audio'
 
 /** Registro de track tal como lo envía el backend (db record). */
 function mapServerTrack(t: {
@@ -37,6 +38,11 @@ export type RoomStatus = 'idle' | 'connecting' | 'reconnecting' | 'live' | 'not_
 const CLOSE_NOT_FOUND = 4404
 const CLOSE_DENIED = 4403
 const MAX_BACKOFF_MS = 15_000
+const OPEN_TIMEOUT_MS = 15_000
+const HEARTBEAT_INTERVAL_MS = 15_000
+const HEARTBEAT_TIMEOUT_MS = 20_000
+const STABLE_CONNECTION_MS = 30_000
+const MAX_PENDING_ADDS = 25
 
 const sessionKey = (id: string): string => `room:session:${id}`
 
@@ -79,6 +85,9 @@ export const useRoomStore = defineStore('room', () => {
   let ws: WebSocket | null = null
   let outbox: string[] = []
   let reconnectTimer: number | null = null
+  let openTimer: number | null = null
+  let heartbeatTimer: number | null = null
+  let pongTimer: number | null = null
   let attempt = 0
   let lastReportedDur = 0
   const enriching = new Set<string>()
@@ -89,6 +98,10 @@ export const useRoomStore = defineStore('room', () => {
       return roomName.value || 'Sala'
     },
     toggle: () => {
+      if (!connected.value) {
+        ui.toast('Reconectando la sala. Intenta de nuevo en un momento')
+        return
+      }
       // Si la sala suena pero aquí no (autoplay bloqueado), reanudar solo localmente
       // en vez de pausar la sala para todos.
       if (playing.value && !player.isPlaying) player.resumeLocal()
@@ -138,10 +151,21 @@ export const useRoomStore = defineStore('room', () => {
     })
   }
 
-  function send(payload: Record<string, unknown>): void {
+  function send(payload: Record<string, unknown>, queueWhenOffline = false): boolean {
     const msg = JSON.stringify(payload)
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(msg)
-    else outbox.push(msg)
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(msg)
+        return true
+      } catch {
+        forceReconnect(ws)
+      }
+    }
+    if (queueWhenOffline && active.value && outbox.length < MAX_PENDING_ADDS) {
+      outbox.push(msg)
+      return true
+    }
+    return false
   }
 
   function applyState(data: {
@@ -162,7 +186,7 @@ export const useRoomStore = defineStore('room', () => {
     if (c?.id) {
       const fromQueue = queue.value.find((t) => t.id === c.id)
       const known = current.value?.id === c.id ? current.value : null
-      current.value =
+      const track =
         fromQueue ??
         known ?? {
           id: c.id,
@@ -171,6 +195,10 @@ export const useRoomStore = defineStore('room', () => {
           durationSec: c.seconds || data.duration || 0,
           thumbnail: c.thumbnail || `https://i.ytimg.com/vi/${c.id}/hqdefault.jpg`,
         }
+      current.value = {
+        ...track,
+        durationSec: data.duration && data.duration > 0 ? data.duration : c.seconds || track.durationSec,
+      }
       player.syncTo(current.value, position.value, playing.value)
     } else {
       // La sala se quedó sin canción: que no siga sonando aquí la anterior.
@@ -196,6 +224,10 @@ export const useRoomStore = defineStore('room', () => {
 
   /** Estado final (no_found/denied): sin reintentos y la UI vuelve a controlar el player local. */
   function settle(final: 'not_found' | 'denied'): void {
+    const old = ws
+    ws = null
+    clearSocketTimers()
+    old?.close()
     status.value = final
     clearTimer()
     player.setRemote(null)
@@ -242,6 +274,35 @@ export const useRoomStore = defineStore('room', () => {
     }
   }
 
+  function clearSocketTimers(): void {
+    if (openTimer !== null) clearTimeout(openTimer)
+    if (heartbeatTimer !== null) clearInterval(heartbeatTimer)
+    if (pongTimer !== null) clearTimeout(pongTimer)
+    openTimer = heartbeatTimer = pongTimer = null
+  }
+
+  function scheduleReconnect(id: string, token?: string): void {
+    clearTimer()
+    status.value = 'reconnecting'
+    const base = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.min(attempt, 5))
+    const delay = Math.round(base * (0.8 + Math.random() * 0.4))
+    attempt += 1
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null
+      open(id, token)
+    }, delay)
+  }
+
+  function forceReconnect(socket: WebSocket): void {
+    if (ws !== socket) return
+    ws = null
+    clearSocketTimers()
+    try { socket.close() } catch { /* ya se cerró */ }
+    const id = roomId.value
+    if (id && status.value !== 'not_found' && status.value !== 'denied')
+      scheduleReconnect(id, sessionStorage.getItem(sessionKey(id)) ?? undefined)
+  }
+
   function open(id: string, token?: string): void {
     const params = new URLSearchParams({ user_id: auth.uid })
     if (auth.token) params.set('token', auth.token) // el servidor pone tu nombre en la sala
@@ -249,34 +310,58 @@ export const useRoomStore = defineStore('room', () => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const socket = new WebSocket(`${proto}://${location.host}/ws/${id}?${params.toString()}`)
     ws = socket
+    openTimer = window.setTimeout(() => {
+      if (socket.readyState !== WebSocket.OPEN) forceReconnect(socket)
+    }, OPEN_TIMEOUT_MS)
 
     socket.onopen = () => {
       if (ws !== socket) return
-      attempt = 0
+      if (openTimer !== null) clearTimeout(openTimer)
+      openTimer = null
       status.value = 'live'
-      outbox.forEach((m) => socket.send(m))
-      outbox = []
-      send({ type: 'state:get' })
-    }
-    socket.onmessage = (ev) => {
-      if (ws !== socket) return
+      const openedAt = Date.now()
       try {
-        handle(JSON.parse(ev.data))
+        socket.send(JSON.stringify({ type: 'state:get' }))
+        while (outbox.length) {
+          socket.send(outbox[0]!)
+          outbox.shift()
+        }
       } catch {
-        /* mensaje malformado: ignorar */
+        forceReconnect(socket)
+        return
+      }
+      heartbeatTimer = window.setInterval(() => {
+        if (ws !== socket || socket.readyState !== WebSocket.OPEN || pongTimer !== null) return
+        try {
+          socket.send(JSON.stringify({ type: 'heartbeat:ping' }))
+          pongTimer = window.setTimeout(() => forceReconnect(socket), HEARTBEAT_TIMEOUT_MS)
+        } catch {
+          forceReconnect(socket)
+        }
+      }, HEARTBEAT_INTERVAL_MS)
+      socket.onmessage = (ev) => {
+        if (ws !== socket) return
+        try {
+          const message = JSON.parse(ev.data)
+          if (message?.type === 'heartbeat:pong') {
+            if (pongTimer !== null) clearTimeout(pongTimer)
+            pongTimer = null
+            if (Date.now() - openedAt >= STABLE_CONNECTION_MS) attempt = 0
+          } else handle(message)
+        } catch {
+          /* mensaje malformado: ignorar */
+        }
       }
     }
     socket.onclose = (ev) => {
       // Ignorar cierres de sockets viejos (salimos o cambiamos de sala)
       if (ws !== socket) return
       ws = null
+      clearSocketTimers()
       if (ev.code === CLOSE_NOT_FOUND) return settle('not_found')
       if (ev.code === CLOSE_DENIED) return settle('denied')
       if (status.value === 'not_found' || status.value === 'denied') return
-      status.value = 'reconnecting'
-      const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempt)
-      attempt += 1
-      reconnectTimer = window.setTimeout(() => open(id, token), delay)
+      scheduleReconnect(id, token)
     }
   }
 
@@ -293,6 +378,7 @@ export const useRoomStore = defineStore('room', () => {
 
   function leave(): void {
     clearTimer()
+    clearSocketTimers()
     const s = ws
     ws = null // antes de close(): así su onclose se ignora y no reconecta
     s?.close()
@@ -323,7 +409,13 @@ export const useRoomStore = defineStore('room', () => {
     durationSec?: number
     thumbnail?: string
   }): void {
-    send({
+    if (isLocalTrack(track.id)) {
+      ui.toast('El audio de este dispositivo no se puede compartir en una sala')
+      return
+    }
+    // Sala vacía: sonará enseguida, así que adelantar la preparación del audio.
+    if (!current.value) void player.prefetch(track.id)
+    const accepted = send({
       type: 'queue:add',
       urlOrId: track.id,
       hybrid: true,
@@ -331,28 +423,39 @@ export const useRoomStore = defineStore('room', () => {
       artist: track.artist,
       duration: track.durationSec,
       thumbnail: track.thumbnail,
-    })
+    }, true)
+    if (!accepted) ui.toast('La sala no está disponible o hay demasiadas canciones pendientes')
   }
   function play(): void {
-    send({ type: 'player:play' })
+    if (!connected.value || !send({ type: 'player:play' })) {
+      ui.toast('Reconectando la sala. Intenta de nuevo en un momento')
+      return
+    }
     if (current.value) {
       playing.value = true // optimista: el servidor lo confirma con el siguiente state
       player.syncTo(current.value, position.value, true)
     }
   }
   function pause(): void {
-    send({ type: 'player:pause' })
+    if (!connected.value || !send({ type: 'player:pause' })) {
+      ui.toast('Reconectando la sala. Intenta de nuevo en un momento')
+      return
+    }
     if (current.value) {
       playing.value = false
       player.syncTo(current.value, position.value, false)
     }
   }
   function next(): void {
-    send({ type: 'player:next' })
+    if (!connected.value || !send({ type: 'player:next' }))
+      ui.toast('Reconectando la sala. Intenta de nuevo en un momento')
   }
   function seek(at: number): void {
+    if (!connected.value || !send({ type: 'player:seek', at })) {
+      ui.toast('Reconectando la sala. Intenta de nuevo en un momento')
+      return
+    }
     position.value = at
-    send({ type: 'player:seek', at })
   }
 
   // Precargar el audio de las 2 próximas de la cola compartida (cambio de pista sin silencio)
@@ -377,6 +480,12 @@ export const useRoomStore = defineStore('room', () => {
   // (mientras estaba oculta no corregimos drift para no cortar el audio).
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && connected.value) send({ type: 'state:get' })
+  })
+  window.addEventListener('online', () => {
+    if (status.value !== 'reconnecting' || ws || !roomId.value) return
+    clearTimer()
+    const id = roomId.value
+    open(id, sessionStorage.getItem(sessionKey(id)) ?? undefined)
   })
 
   return {

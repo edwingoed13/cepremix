@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import { useMediaQuery } from '@vueuse/core'
+import { useMediaQuery, useOnline } from '@vueuse/core'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
 import BottomTabBar from '@/shared/ui/BottomTabBar.vue'
@@ -12,6 +12,9 @@ import DesktopPlayerBar from '@/features/player/DesktopPlayerBar.vue'
 import AppToast from '@/shared/ui/AppToast.vue'
 import PromptSheet from '@/shared/ui/PromptSheet.vue'
 import AddToPlaylistSheet from '@/features/library/AddToPlaylistSheet.vue'
+import OfflineBanner from '@/features/offline/OfflineBanner.vue'
+import OfflinePopup from '@/features/offline/OfflinePopup.vue'
+import OfflinePage from '@/features/offline/OfflinePage.vue'
 import { useAmbientColor } from '@/features/player/ambient'
 import { hideSplash } from '@/shared/lib/splash'
 
@@ -25,6 +28,10 @@ const router = useRouter()
 // no existe: sin esto se pintaba el sidebar un instante antes de saltar al login.
 const ready = ref(false)
 const isLoginPage = computed(() => route.name === 'login')
+const online = useOnline()
+// Pantallas que no tienen nada que mostrar sin servidor: en su lugar, la música descargada
+const ONLINE_ONLY = new Set(['home', 'search', 'rooms', 'room', 'album', 'access-create-room'])
+const showOffline = computed(() => !online.value && ONLINE_ONLY.has(String(route.name)))
 const showChrome = computed(() => ready.value && !isLoginPage.value)
 onMounted(() => {
   player.init('yt-player')
@@ -50,9 +57,11 @@ watch(
     <Sidebar v-if="isDesktop && showChrome" class="g-sidebar" />
 
     <main ref="contentEl" class="content" :class="{ 'g-content': isDesktop && showChrome, 'has-mini': !!player.current && showChrome }">
+      <OfflineBanner v-if="ready && !showOffline" />
       <RouterView v-slot="{ Component, route }">
         <Transition name="page" mode="out-in">
-          <component :is="Component" :key="route.name === 'room' ? 'room' : route.fullPath.split('?')[0]" />
+          <OfflinePage v-if="showOffline" key="offline" />
+          <component :is="Component" v-else :key="route.name === 'room' ? 'room' : route.fullPath.split('?')[0]" />
         </Transition>
       </RouterView>
     </main>
@@ -71,6 +80,7 @@ watch(
 
     <!-- Hosts globales de UI -->
     <AppToast />
+    <OfflinePopup v-if="ready" />
     <PromptSheet />
     <AddToPlaylistSheet />
 

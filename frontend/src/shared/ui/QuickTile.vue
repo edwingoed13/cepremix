@@ -3,7 +3,9 @@ import { computed } from 'vue'
 import { Play, Pause } from 'lucide-vue-next'
 import type { Track } from '@/entities/track'
 import { usePlayerStore } from '@/features/player/player.store'
+import { isLetterboxed } from '@/shared/lib/youtube'
 import EqBars from './EqBars.vue'
+import ArtworkImage from './ArtworkImage.vue'
 
 /** Acceso rápido compacto (cuadrícula de la home de Spotify). */
 const props = defineProps<{ track: Track }>()
@@ -20,7 +22,7 @@ function onClick(): void {
 
 <template>
   <button class="tile" :class="{ current: isCurrent }" @click="onClick">
-    <img class="art" :src="track.thumbnail" alt="" loading="lazy" />
+    <span class="art"><ArtworkImage :class="{ lb: isLetterboxed(track.thumbnail) }" :src="track.thumbnail" :video-id="track.id" alt="" /></span>
     <span class="title">{{ track.title }}</span>
     <EqBars v-if="isCurrent" class="eq" :playing="player.isPlaying" />
     <span class="play-fab fab" aria-hidden="true">
@@ -30,6 +32,8 @@ function onClick(): void {
 </template>
 
 <style scoped>
+.art { overflow: hidden; }
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .tile {
   position: relative;
   display: flex;

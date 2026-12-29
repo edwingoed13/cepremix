@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { User, Lock, KeyRound, BadgeCheck, Eye, EyeOff, Check } from 'lucide-vue-next'
+import { User, Lock, KeyRound, BadgeCheck, Eye, EyeOff, Check, Mail } from 'lucide-vue-next'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useUiStore } from '@/shared/lib/ui.store'
-import { apiFetch } from '@/shared/lib/api'
+import { apiFetch, ApiError } from '@/shared/lib/api'
+import GoogleButton from '@/features/auth/GoogleButton.vue'
+import VerifyEmailStep from '@/features/auth/VerifyEmailStep.vue'
+import { isEmail, isUsername, passwordRules, suggestEmail } from '@/features/auth/register-rules'
+import { clearPending, loadPending, savePending, type SavedPending } from '@/features/auth/pending-registration'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,6 +17,12 @@ const ui = useUiStore()
 
 const mode = ref<'login' | 'register'>(route.query.mode === 'register' ? 'register' : 'login')
 const username = ref('')
+const email = ref('')
+/** Campos por los que ya se pasó: hasta entonces no se marcan como erróneos. */
+const touched = ref({ username: false, email: false })
+const serverError = ref<{ field: string; value: string; message: string } | null>(null)
+const waiting = ref<SavedPending | null>(loadPending())
+const emailLogin = ref(false)
 const displayName = ref('')
 const password = ref('')
 const confirmPassword = ref('')
@@ -20,33 +30,53 @@ const code = ref('')
 const error = ref('')
 const busy = ref(false)
 const codeRequired = ref(false)
+const googleClientId = ref<string | null>(null)
 const showPassword = ref(false)
 const showConfirmPassword = ref(false)
 
 onMounted(async () => {
   try {
-    const cfg = await apiFetch<{ registration_code_required: boolean }>('/api/auth/config')
+    const cfg = await apiFetch<{ registration_code_required: boolean; google_client_id?: string | null; email_verification?: boolean }>('/api/auth/config')
     codeRequired.value = cfg.registration_code_required
+    googleClientId.value = cfg.google_client_id ?? null
+    emailLogin.value = !!cfg.email_verification
   } catch {
     /* sin backend: el error saldrá al enviar */
   }
 })
 
-const passwordValid = computed(() => password.value.length >= 6)
+const rules = computed(() => passwordRules(password.value, username.value, email.value))
+const passwordValid = computed(() => rules.value.every((rule) => rule.ok))
+const emailSuggestion = computed(() => suggestEmail(email.value))
+/** Un rechazo del servidor se muestra junto a su campo hasta que se cambia el valor. */
+function rejected(field: string, value: string): string {
+  const e = serverError.value
+  return e?.field === field && e.value === value ? e.message : ''
+}
+const usernameError = computed(
+  () =>
+    rejected('username', username.value) ||
+    (touched.value.username && username.value && !isUsername(username.value)
+      ? 'De 3 a 24 caracteres: letras sin tilde, números, punto o guion'
+      : ''),
+)
+const emailError = computed(
+  () =>
+    rejected('email', email.value) ||
+    (touched.value.email && email.value && !isEmail(email.value) ? 'Escribe un correo válido, por ejemplo ana@gmail.com' : ''),
+)
 const passwordsMatch = computed(
   () => confirmPassword.value.length > 0 && password.value === confirmPassword.value,
 )
-const canSubmit = computed(() => {
-  const credentialsValid =
-    username.value.trim().length >= 3 &&
-    password.value.length >= (mode.value === 'register' ? 6 : 1)
-  const registrationValid =
-    mode.value !== 'register' ||
-    (passwordValid.value &&
+const canSubmit = computed(() =>
+  mode.value === 'login'
+    ? username.value.trim().length >= 3 && password.value.length > 0
+    : isUsername(username.value) &&
+      isEmail(email.value) &&
+      passwordValid.value &&
       passwordsMatch.value &&
-      (!codeRequired.value || code.value.trim().length > 0))
-  return credentialsValid && registrationValid
-})
+      (!codeRequired.value || code.value.trim().length > 0),
+)
 
 function switchMode(m: 'login' | 'register'): void {
   mode.value = m
@@ -56,29 +86,74 @@ function switchMode(m: 'login' | 'register'): void {
   error.value = ''
 }
 
-async function submit(): Promise<void> {
-  if (!canSubmit.value || busy.value) return
+/** `access` devuelve false si aún falta un paso para tener sesión. */
+async function enter(access: () => Promise<void | false>): Promise<void> {
+  if (busy.value) return
   busy.value = true
   error.value = ''
+  serverError.value = null
   try {
-    if (mode.value === 'login') {
-      await auth.login(username.value.trim(), password.value)
-    } else {
-      await auth.register({
-        username: username.value.trim(),
-        password: password.value,
-        display_name: displayName.value.trim(),
-        code: code.value.trim(),
-      })
-    }
+    if ((await access()) === false) return
+    clearPending()
     ui.toast(`Hola, ${auth.displayName}`)
     const next = typeof route.query.next === 'string' ? route.query.next : '/'
     void router.replace(next.startsWith('/') && !next.startsWith('//') ? next : '/')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'No se pudo completar'
+    const field = e instanceof ApiError ? (e.body as { field?: string } | null)?.field : undefined
+    if (field === 'username' || field === 'email') {
+      const value = field === 'email' ? email.value : username.value
+      serverError.value = { field, value, message: (e as ApiError).message }
+      await nextTick()
+      document.getElementById(`account-${field}`)?.focus()
+    } else {
+      error.value = e instanceof TypeError ? 'No hay conexión con el servidor. Inténtalo de nuevo' : e instanceof Error ? e.message : 'No se pudo completar'
+    }
   } finally {
     busy.value = false
   }
+}
+
+async function register(): Promise<void | false> {
+  const pending = await auth.register({
+    username: username.value.trim(),
+    email: email.value.trim(),
+    password: password.value,
+    display_name: displayName.value.trim(),
+    code: code.value.trim(),
+  })
+  if (!pending) return
+  waiting.value = savePending(pending)
+  return false
+}
+function submit(): void {
+  if (!canSubmit.value) return
+  void enter(mode.value === 'login' ? () => auth.login(username.value.trim(), password.value) : register)
+}
+function verify(mailCode: string): void {
+  const pending = waiting.value?.pending
+  if (pending) void enter(() => auth.verifyRegistration(pending, mailCode))
+}
+async function resend(): Promise<void> {
+  if (!waiting.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    waiting.value = savePending(await auth.resendCode(waiting.value.pending))
+    ui.toast('Te enviamos un código nuevo')
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : 'No hay conexión con el servidor. Inténtalo de nuevo'
+  } finally {
+    busy.value = false
+  }
+}
+/** Volver al formulario (lo escrito sigue ahí) para corregir el correo. */
+function editRegistration(): void {
+  clearPending()
+  waiting.value = null
+  switchMode('register')
+}
+function submitGoogle(credential: string): void {
+  void enter(() => auth.loginWithGoogle(credential, code.value.trim()))
 }
 </script>
 
@@ -92,6 +167,17 @@ async function submit(): Promise<void> {
           <small>ESCUCHA · DESCUBRE · COMPARTE</small>
         </span>
       </div>
+      <VerifyEmailStep
+        v-if="waiting"
+        :email="waiting.email"
+        :resend-at="waiting.resendAt"
+        :busy="busy"
+        :error="error"
+        @verify="verify"
+        @resend="resend"
+        @back="editRegistration"
+      />
+      <template v-else>
       <h1 class="large-title">{{ mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta' }}</h1>
       <p class="subtitle">
         {{
@@ -110,18 +196,44 @@ async function submit(): Promise<void> {
         </button>
       </div>
 
-      <form class="form" @submit.prevent="submit">
-        <label class="field">
+      <form class="form" novalidate @submit.prevent="submit">
+        <label class="field" :class="{ 'field--invalid': mode === 'register' && usernameError }">
           <User :size="16" />
           <input
+            id="account-username"
             v-model="username"
-            placeholder="Usuario"
-            aria-label="Usuario"
+            :placeholder="mode === 'login' && emailLogin ? 'Usuario o correo' : 'Usuario'"
+            :aria-label="mode === 'login' && emailLogin ? 'Usuario o correo' : 'Usuario'"
+            :aria-invalid="mode === 'register' && !!usernameError"
+            aria-describedby="username-error"
             autocomplete="username"
             autocapitalize="none"
             spellcheck="false"
+            @blur="touched.username = true"
           />
         </label>
+        <p v-if="mode === 'register' && usernameError" id="username-error" class="hint" role="alert">{{ usernameError }}</p>
+        <label v-if="mode === 'register'" class="field" :class="{ 'field--invalid': emailError, 'field--valid': isEmail(email) && !emailError }">
+          <Mail :size="16" />
+          <input
+            id="account-email"
+            v-model="email"
+            type="email"
+            inputmode="email"
+            placeholder="Correo electrónico"
+            aria-label="Correo electrónico"
+            :aria-invalid="!!emailError"
+            aria-describedby="email-error"
+            autocomplete="email"
+            autocapitalize="none"
+            spellcheck="false"
+            @blur="touched.email = true"
+          />
+        </label>
+        <p v-if="mode === 'register' && emailError" id="email-error" class="hint" role="alert">{{ emailError }}</p>
+        <button v-else-if="mode === 'register' && emailSuggestion" type="button" class="suggestion" @click="email = emailSuggestion">
+          ¿Quisiste decir <strong>{{ emailSuggestion }}</strong>?
+        </button>
         <label v-if="mode === 'register'" class="field">
           <BadgeCheck :size="16" />
           <input v-model="displayName" placeholder="Nombre visible (ej. Ana Pérez)" aria-label="Nombre visible" autocomplete="name" />
@@ -132,7 +244,7 @@ async function submit(): Promise<void> {
             v-model="password"
             id="account-password"
             :type="showPassword ? 'text' : 'password'"
-            :placeholder="mode === 'register' ? 'Contraseña (mín. 6)' : 'Contraseña'"
+            :placeholder="mode === 'register' ? 'Crea una contraseña' : 'Contraseña'"
             aria-label="Contraseña"
             :aria-describedby="mode === 'register' ? 'password-guidance' : undefined"
             :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
@@ -149,9 +261,9 @@ async function submit(): Promise<void> {
           </button>
         </div>
         <div v-if="mode === 'register'" id="password-guidance" class="password-guidance" aria-live="polite">
-          <span class="password-rule" :class="{ complete: passwordValid }">
-            <span class="rule-icon"><Check v-if="passwordValid" :size="12" /></span>
-            Usa al menos 6 caracteres
+          <span v-for="rule in rules" :key="rule.text" class="password-rule" :class="{ complete: rule.ok }">
+            <span class="rule-icon"><Check v-if="rule.ok" :size="12" /></span>
+            {{ rule.text }}
           </span>
         </div>
         <div v-if="mode === 'register'" class="field password-field" :class="{ 'field--invalid': confirmPassword.length > 0 && !passwordsMatch, 'field--valid': passwordsMatch }">
@@ -194,19 +306,11 @@ async function submit(): Promise<void> {
         </button>
       </form>
 
-      <div class="future-auth">
+      <div v-if="googleClientId" class="future-auth">
         <div class="divider"><span>O CONTINÚA CON</span></div>
-        <button type="button" class="provider-button google-button" @click="ui.toast('El acceso con Google estará disponible próximamente')">
-          <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true">
-            <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-2 4.7-4.2 6.1l6.8 5.3c4-3.7 6-9.2 6-15.1z" />
-            <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.4-4.9l-6.8-5.3c-1.8 1.2-4 1.9-6.6 1.9-5.1 0-9.4-3.4-11-8.1L6 33c3.3 6.5 10 11 18 11z" />
-            <path fill="#FBBC05" d="M13 27.6c-.4-1.1-.7-2.3-.7-3.6s.2-2.5.7-3.6L6 15c-1.4 2.7-2.2 5.7-2.2 9s.8 6.3 2.2 9l7-5.4z" />
-            <path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4 14 4 5.8 9.5 2.2 17l7 5.4c1.6-4.7 5.9-8.1 11-8.1z" />
-          </svg>
-          <span class="google-button-label">Continuar con Google</span>
-        </button>
-        <p class="future-note">Google estará disponible próximamente. Por ahora, usa tu cuenta CEPREMIX.</p>
+        <GoogleButton :client-id="googleClientId" @credential="submitGoogle" />
       </div>
+      </template>
     </div>
   </div>
 </template>
@@ -342,10 +446,10 @@ async function submit(): Promise<void> {
 .password-field input {
   padding: 0;
 }
-.password-field.field--invalid {
+.form .field.field--invalid {
   border-color: color-mix(in srgb, var(--danger) 58%, var(--border));
 }
-.password-field.field--valid {
+.form .field.field--valid {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
 }
 .password-toggle {
@@ -369,7 +473,30 @@ async function submit(): Promise<void> {
   transform: scale(.9);
 }
 .password-guidance {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  margin: -3px 2px 0;
+}
+.hint,
+.suggestion {
   margin: -5px 2px -2px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.suggestion {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.suggestion strong {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .password-rule,
 .match-status {
@@ -458,57 +585,6 @@ async function submit(): Promise<void> {
   content: '';
   background: var(--border);
 }
-.provider-button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 58px;
-  padding: 9px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 15px;
-  color: var(--text);
-  text-align: left;
-  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
-}
-.provider-button:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong));
-  box-shadow: 0 8px 20px rgba(0, 0, 0, .16);
-}
-.provider-button:active {
-  transform: scale(.99);
-}
-.google-button {
-  justify-content: center;
-  min-height: 54px;
-  gap: 12px;
-  border-color: #dadce0;
-  background: #fff;
-  color: #3c4043;
-  box-shadow: 0 1px 2px rgba(60, 64, 67, .18), 0 1px 3px rgba(60, 64, 67, .1);
-}
-.google-button:hover {
-  border-color: #c8d7f0;
-  background: #f8faff;
-  box-shadow: 0 3px 8px rgba(60, 64, 67, .2);
-}
-.google-mark {
-  flex: none;
-  width: 22px;
-  height: 22px;
-}
-.google-button-label {
-  font-size: 14px;
-  font-weight: 600;
-}
-.future-note {
-  margin: 2px 0 0;
-  color: var(--text-subtle);
-  font-size: 11px;
-  line-height: 1.45;
-  text-align: center;
-}
 @media (min-width: 1024px) {
   .login {
     padding: 32px;
@@ -545,10 +621,6 @@ async function submit(): Promise<void> {
     gap: 6px;
     margin-top: 12px;
   }
-  .provider-button {
-    min-height: 46px;
-    padding: 7px 10px;
-  }
 }
 @media (max-width: 640px) {
   .card {
@@ -582,10 +654,6 @@ async function submit(): Promise<void> {
   .future-auth {
     gap: 8px;
     margin-top: 18px;
-  }
-  .provider-button {
-    min-height: 52px;
-    padding: 8px 10px;
   }
 }
 </style>

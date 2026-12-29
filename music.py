@@ -12,6 +12,7 @@ puede tratar distinto (por ejemplo, no guardarlos en la caché de audio).
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import threading
 import time
@@ -31,6 +32,7 @@ _ALBUM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 _yt = None
 _yt_lock = threading.Lock()
 _cache: Dict[str, tuple] = {}
+_logger = logging.getLogger(__name__)
 
 
 def _client():
@@ -129,18 +131,35 @@ def _dedupe(items: List[Optional[Dict[str, Any]]], key: str = "id") -> List[Dict
 
 
 # ---------------------------------------------------------------------- lógica
-def _search_sync(q: str) -> Dict[str, Any]:
+def _search_sync(q: str, tracks_only: bool = False) -> Dict[str, Any]:
     yt = _client()
-    # Las 5 consultas en paralelo: en un equipo lento baja de ~3 s a ~1 s.
+    # La sala solo necesita canciones y videos: evitar tres consultas que no muestra.
     with ThreadPoolExecutor(max_workers=5) as pool:
-        jobs = [
-            pool.submit(yt.search, q, limit=10),
-            pool.submit(yt.search, q, filter="songs", limit=20),
-            pool.submit(yt.search, q, filter="videos", limit=20),
-            pool.submit(yt.search, q, filter="albums", limit=10),
-            pool.submit(yt.search, q, filter="artists", limit=6),
-        ]
-        general, songs_raw, videos_raw, albums_raw, artists_raw = [j.result() for j in jobs]
+        jobs = [pool.submit(yt.search, q, filter="songs", limit=20),
+                pool.submit(yt.search, q, filter="videos", limit=20)] if tracks_only else [
+                    pool.submit(yt.search, q, limit=10),
+                    pool.submit(yt.search, q, filter="songs", limit=20),
+                    pool.submit(yt.search, q, filter="videos", limit=20),
+                    pool.submit(yt.search, q, filter="albums", limit=10),
+                    pool.submit(yt.search, q, filter="artists", limit=6),
+                ]
+        results = []
+        failures = []
+        for job in jobs:
+            try:
+                results.append(job.result())
+            except Exception as exc:
+                failures.append(exc)
+                results.append([])
+        if len(failures) == len(jobs):
+            raise failures[0]
+        if failures:
+            _logger.warning("YouTube Music: %d de %d consultas fallaron", len(failures), len(jobs))
+        if tracks_only:
+            general, albums_raw, artists_raw = [], [], []
+            songs_raw, videos_raw = results
+        else:
+            general, songs_raw, videos_raw, albums_raw, artists_raw = results
 
     songs = _dedupe([_track(s) for s in songs_raw])[:20]
     all_videos = _dedupe([_track(v) for v in videos_raw])
@@ -194,15 +213,16 @@ def _album_sync(album_id: str) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------------- rutas
 @router.get("/search")
-async def music_search(q: str = ""):
+async def music_search(q: str = "", scope: str = "all"):
     term = q.strip()[:120]
     if not term:
         return {"source": "ytmusic", "top": None, "songs": [], "albums": [], "artists": [], "videos": [], "mixes": []}
-    key = "s:" + term.lower()
+    tracks_only = scope == "tracks"
+    key = ("t:" if tracks_only else "s:") + term.lower()
     if (hit := _cache_get(key)) is not None:
         return hit
     try:
-        data = await asyncio.to_thread(_search_sync, term)
+        data = await asyncio.to_thread(_search_sync, term, tracks_only)
     except Exception as e:  # YouTube Music cambió o no responde: el front usa /api/search
         raise HTTPException(status_code=502, detail=f"YouTube Music no respondió: {type(e).__name__}")
     _cache_put(key, data)

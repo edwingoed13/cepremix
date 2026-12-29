@@ -7,6 +7,7 @@ import type { Track } from '@/entities/track'
 import TrackCard from '@/shared/ui/TrackCard.vue'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import QuickTile from '@/shared/ui/QuickTile.vue'
+import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import RoomCard from '@/features/rooms/RoomCard.vue'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
@@ -18,6 +19,7 @@ import { listRooms } from '@/features/rooms/rooms.api'
 import { useRoomActions } from '@/features/rooms/useRoomActions'
 import { recommendForYou, topArtists } from '@/features/recommendations/recommendations'
 import { searchTracks } from '@/features/search/search.api'
+import { isLetterboxed } from '@/shared/lib/youtube'
 import { MOODS } from '@/features/search/browse'
 
 const player = usePlayerStore()
@@ -116,7 +118,7 @@ const greeting = ((): string => {
 
     <section class="hero">
       <div class="hero-art" aria-hidden="true">
-        <img v-if="featured?.thumbnail" :src="featured.thumbnail" alt="" />
+        <ArtworkImage v-if="featured?.thumbnail" :class="{ lb: isLetterboxed(featured.thumbnail) }" :src="featured.thumbnail" :video-id="featured.id" alt="" />
         <div v-else class="hero-symbol"><Music2 :size="58" :stroke-width="1.2" /></div>
       </div>
       <div class="hero-shade" aria-hidden="true" />
@@ -207,7 +209,7 @@ const greeting = ((): string => {
       <div class="hscroll">
         <button v-for="(m, i) in mixes" :key="m.artist" class="mix" @click="playMix(m.artist)">
           <span class="mix-cover" :class="`tone-${i % 6}`">
-            <img v-if="m.cover" :src="m.cover" alt="" loading="lazy" />
+            <ArtworkImage v-if="m.cover" :src="m.cover" alt="" />
             <span class="mix-label">MIX</span>
             <span class="mix-name">{{ m.artist }}</span>
             <span class="play-fab mix-fab" aria-hidden="true"><Play :size="18" fill="currentColor" /></span>
@@ -300,14 +302,17 @@ const greeting = ((): string => {
   margin-top: 0;
 }
 @media (max-width: 600px) {
-  .hero { min-height: 184px; border-radius: 16px; }
-  .hero-art { width: 46%; }
-  .hero-shade { background: linear-gradient(90deg, #182022 22%, rgba(24,32,34,.97) 52%, rgba(24,32,34,.25) 100%); }
-  .hero-content { width: 83%; padding: 19px; }
-  .hero h2 { font-size: clamp(21px, 5.8vw, 27px); }
-  .hero p { font-size: 12px; }
-  .hero-actions { margin-top: 12px; }
-  .hero-play, .hero-secondary { min-height: 34px; font-size: 11px; }
+  /* Portada a sangre completa con el texto abajo, como un cartel */
+  .hero { align-items: flex-end; min-height: min(76vw, 320px); border-radius: 22px; box-shadow: 0 22px 50px -18px color-mix(in srgb, var(--ambient) 60%, transparent); }
+  .hero-art { inset: 0; width: 100%; opacity: 1; }
+  .hero-shade { background: linear-gradient(180deg, rgba(8,12,13,.05) 0%, rgba(8,12,13,.3) 28%, rgba(8,12,13,.82) 62%, rgba(8,12,13,.97) 100%); }
+  .hero-content { width: 100%; padding: 20px; }
+  .hero h2 { font-size: clamp(24px, 7vw, 30px); }
+  .hero p { font-size: 14px; }
+  .hero-actions { flex-wrap: nowrap; gap: 12px; margin-top: 14px; }
+  .hero-play, .hero-secondary { min-height: 44px; border-radius: 999px; font-size: 14px; }
+  .hero-play { padding: 0 18px; }
+  .hero-secondary { white-space: nowrap; }
   .hero-symbol { right: -12%; top: 10%; transform: rotate(-8deg) scale(.78); }
 }
 .err {
