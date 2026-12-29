@@ -485,16 +485,34 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   /* ---- Media Session API: controles en pantalla de bloqueo / notificación ---- */
+  /**
+   * Safari (iPhone) puede perder los controles registrados antes de que suene algo y mostrar
+   * los suyos (±10 s) en vez de anterior/siguiente. Por eso se registran también en cada
+   * arranque, y los de saltar segundos se quitan: compiten por el mismo sitio.
+   */
   function setupMediaSession(): void {
     if (!('mediaSession' in navigator)) return
-    navigator.mediaSession.setActionHandler('play', () => {
+    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null): void => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler)
+      } catch {
+        /* acción no soportada por este navegador */
+      }
+    }
+    set('seekbackward', null)
+    set('seekforward', null)
+    set('play', () => {
       if (!isPlaying.value) toggle()
     })
-    navigator.mediaSession.setActionHandler('pause', () => {
+    set('pause', () => {
       if (isPlaying.value) toggle()
     })
-    navigator.mediaSession.setActionHandler('nexttrack', () => next())
-    navigator.mediaSession.setActionHandler('previoustrack', () => prev())
+    set('previoustrack', () => prev())
+    set('nexttrack', () => next())
+    // Arrastrar la barra de tiempo desde la pantalla de bloqueo
+    set('seekto', (d) => {
+      if (d.seekTime != null) seek(d.seekTime)
+    })
   }
   function updateMediaSessionMetadata(): void {
     if (!('mediaSession' in navigator) || !current.value) return
@@ -509,6 +527,7 @@ export const usePlayerStore = defineStore('player', () => {
   function updateMediaSessionState(): void {
     if (!('mediaSession' in navigator)) return
     navigator.mediaSession.playbackState = isPlaying.value ? 'playing' : 'paused'
+    if (isPlaying.value) setupMediaSession()
   }
 
   return {
