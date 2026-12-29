@@ -15,6 +15,7 @@ import AddToPlaylistSheet from '@/features/library/AddToPlaylistSheet.vue'
 import OfflineBanner from '@/features/offline/OfflineBanner.vue'
 import OfflinePopup from '@/features/offline/OfflinePopup.vue'
 import InstallPopup from '@/features/install/InstallPopup.vue'
+import UpdatePopup from '@/features/update/UpdatePopup.vue'
 import OfflinePage from '@/features/offline/OfflinePage.vue'
 import { useAmbientColor } from '@/features/player/ambient'
 import { hideSplash } from '@/shared/lib/splash'
@@ -83,6 +84,7 @@ watch(
     <AppToast />
     <OfflinePopup v-if="ready" />
     <InstallPopup v-if="ready" />
+    <UpdatePopup v-if="ready" />
     <PromptSheet />
     <AddToPlaylistSheet />
 

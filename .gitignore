@@ -112,6 +112,10 @@ desktop.ini
 
 # Base de datos de cuentas y bibliotecas (datos reales del personal)
 cepremix.db*
+# Copias de la base: llevan cuentas y contraseñas cifradas
+*.db
+*.db-shm
+*.db-wal
 
 # Registros del servidor de oficina
 logs/

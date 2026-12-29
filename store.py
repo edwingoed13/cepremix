@@ -1,5 +1,5 @@
 """
-Canciones, salas y sesiones de sala en SQLite (la misma base que las cuentas, `cepremix.db`).
+Canciones, letras, salas y sesiones de sala en SQLite (la misma base que las cuentas, `cepremix.db`).
 
 Sustituye a db.json, rooms.json y sessions.json: cada cambio escribe solo su fila, dentro de una
 transacción, y un corte de luz no deja datos a medias. La primera vez importa los JSON que
@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 import time
+import zlib
 from contextlib import contextmanager
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
@@ -46,6 +47,11 @@ CREATE TABLE IF NOT EXISTS room_sessions (
     token      TEXT PRIMARY KEY,
     room_id    TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lyrics (
+    song_key   TEXT PRIMARY KEY,            -- "artista|título" normalizados
+    data       BLOB NOT NULL,               -- JSON comprimido; lista vacía = no tiene letra
+    fetched_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS json_imports (
     file        TEXT PRIMARY KEY,
@@ -217,6 +223,20 @@ def delete_tracks(ids: Iterable[str]) -> int:
 def delete_unavailable_tracks() -> int:
     with _transaction() as c:
         return c.execute("DELETE FROM tracks WHERE mode = 'unavailable'").rowcount
+
+
+# ---- Letras ----
+def get_lyrics(song_key: str) -> Optional[Dict[str, Any]]:
+    rows = _rows("SELECT data, fetched_at FROM lyrics WHERE song_key = ?", (song_key,))
+    if not rows:
+        return None
+    return {"versions": json.loads(zlib.decompress(rows[0]["data"])), "fetched_at": rows[0]["fetched_at"]}
+
+
+def save_lyrics(song_key: str, versions: List[Dict[str, Any]]) -> None:
+    data = zlib.compress(json.dumps(versions, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
+    with _transaction() as c:
+        c.execute("INSERT OR REPLACE INTO lyrics (song_key, data, fetched_at) VALUES (?, ?, ?)", (song_key, data, time.time()))
 
 
 # ---- Salas ----

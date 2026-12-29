@@ -784,6 +784,8 @@ store.init(accounts.DB_PATH)
 app.include_router(accounts.router)  # /api/auth/*, /api/me/library (antes del catch-all del SPA)
 import music  # búsqueda estilo Spotify con YouTube Music: /api/music/search, /api/music/album/{id}
 app.include_router(music.router)
+import lyrics  # /api/lyrics (letras guardadas en SQLite)
+app.include_router(lyrics.router)
 
 def _is_proxied(request: Request) -> bool:
     """True si la petición llegó por un proxy (Cloudflare Tunnel = desde internet).
@@ -1329,6 +1331,8 @@ def _cached_audio_file(video_id: str) -> Optional[str]:
         if os.path.isfile(p):
             return p
     return None
+
+lyrics.audio_file = _cached_audio_file  # para poner tiempos a las letras escuchando la canción
 
 def _evict_audio_cache() -> None:
     """Borra lo menos escuchado recientemente (mtime) hasta quedar bajo el 90% del límite."""
@@ -1899,7 +1903,7 @@ async def api_delete_room(room_id: str, owner_token: str = Body("", embed=True))
 @app.get("/", response_class=HTMLResponse)
 def index():
     idx = os.path.join(DIST_DIR, "index.html")
-    return FileResponse(idx if os.path.isfile(idx) else "index.html")
+    return FileResponse(idx if os.path.isfile(idx) else "index.html", headers={"Cache-Control": "no-store"})
 
 # -------- WebSocket con Rooms --------
 def _reject_json_constant(value: str):
@@ -2175,7 +2179,15 @@ async def spa(full_path: str):
     # Archivo real del build (assets, favicon, manifest, sw...), con anti path-traversal
     if full_path and target.startswith(base + os.sep) and os.path.isfile(target):
         ext = os.path.splitext(target)[1].lower()
-        headers = {"Cache-Control": "no-store"} if full_path == "sw.js" else None
+        # /assets lleva el hash en el nombre: nunca cambia. Lo demás se revalida siempre
+        # (si no, Cloudflare y el navegador guardan horas un icono o un manifest viejos).
+        if full_path == "sw.js":
+            cache = "no-store"
+        elif full_path.startswith("assets/"):
+            cache = "public, max-age=31536000, immutable"
+        else:
+            cache = "no-cache"
+        headers = {"Cache-Control": cache}
         return FileResponse(target, media_type=_SPA_CT.get(ext), headers=headers)
     # Un modulo antiguo no debe recibir index.html como si fuera JavaScript.
     if full_path.startswith("assets/") or full_path in ("sw.js", "manifest.webmanifest"):

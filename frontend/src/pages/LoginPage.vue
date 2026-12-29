@@ -82,9 +82,24 @@ const canSubmit = computed(() =>
       (!codeRequired.value || code.value.trim().length > 0),
 )
 
+/** Lo primero que falta para crear la cuenta, y el campo donde se corrige. */
+const missing = computed<{ message: string; field: string } | null>(() => {
+  if (!isUsername(username.value))
+    return { message: username.value ? 'Revisa el usuario' : 'Escribe un usuario', field: 'account-username' }
+  if (!isEmail(email.value)) return { message: email.value ? 'Revisa el correo' : 'Escribe tu correo', field: 'account-email' }
+  const rule = rules.value.find((r) => !r.ok)
+  if (rule) return { message: rule.fix, field: 'account-password' }
+  if (!passwordsMatch.value) return { message: 'Repite la misma contraseña para confirmarla', field: 'account-confirm' }
+  if (codeRequired.value && !code.value.trim()) return { message: 'Escribe el código de la oficina', field: 'account-code' }
+  return null
+})
+/** Tras pulsar «Crear cuenta» con algo pendiente, lo que falta se marca en rojo. */
+const attempted = ref(false)
+
 function switchMode(m: 'login' | 'register'): void {
   mode.value = m
   confirmPassword.value = ''
+  attempted.value = false
   showPassword.value = false
   showConfirmPassword.value = false
   error.value = ''
@@ -132,6 +147,12 @@ async function register(): Promise<void | false> {
   return false
 }
 function submit(): void {
+  if (mode.value === 'register' && missing.value) {
+    attempted.value = true
+    touched.value = { username: true, email: true }
+    document.getElementById(missing.value.field)?.focus()
+    return
+  }
   if (!canSubmit.value) return
   void enter(mode.value === 'login' ? () => auth.login(username.value.trim(), password.value) : register)
 }
@@ -267,7 +288,7 @@ function submitGoogle(credential: string): void {
           </button>
         </div>
         <div v-if="mode === 'register'" id="password-guidance" class="password-guidance" aria-live="polite">
-          <span v-for="rule in rules" :key="rule.text" class="password-rule" :class="{ complete: rule.ok }">
+          <span v-for="rule in rules" :key="rule.text" class="password-rule" :class="{ complete: rule.ok, missing: attempted && !rule.ok }">
             <span class="rule-icon"><Check v-if="rule.ok" :size="12" /></span>
             {{ rule.text }}
           </span>
@@ -275,6 +296,7 @@ function submitGoogle(credential: string): void {
         <div v-if="mode === 'register'" class="field password-field" :class="{ 'field--invalid': confirmPassword.length > 0 && !passwordsMatch, 'field--valid': passwordsMatch }">
           <Lock :size="16" />
           <input
+            id="account-confirm"
             v-model="confirmPassword"
             :type="showConfirmPassword ? 'text' : 'password'"
             placeholder="Confirmar contraseña"
@@ -302,15 +324,16 @@ function submitGoogle(credential: string): void {
         </p>
         <label v-if="mode === 'register' && codeRequired" class="field">
           <KeyRound :size="16" />
-          <input v-model="code" placeholder="Código de la oficina" aria-label="Código de registro" />
+          <input id="account-code" v-model="code" placeholder="Código de la oficina" aria-label="Código de registro" />
         </label>
 
         <p v-if="mode === 'register' && viaCloudflare" class="next-step">
           <ShieldCheck :size="16" /> Al continuar, Cloudflare te pedirá este mismo correo y te enviará un código para confirmarlo.
         </p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-else-if="mode === 'register' && attempted && missing" class="error" role="alert">{{ missing.message }}</p>
 
-        <button class="btn btn--accent submit" type="submit" :disabled="!canSubmit || busy">
+        <button class="btn btn--accent submit" type="submit" :disabled="busy || (mode === 'login' && !canSubmit)">
           {{ busy ? 'Un momento…' : mode === 'login' ? 'Entrar' : 'Crear cuenta' }}
         </button>
       </form>
@@ -536,6 +559,12 @@ function submitGoogle(credential: string): void {
 .match-status.complete .status-icon {
   border-color: var(--accent);
   background: var(--accent);
+}
+.password-rule.missing {
+  color: var(--danger);
+}
+.password-rule.missing .rule-icon {
+  border-color: var(--danger);
 }
 .match-status {
   min-height: 16px;

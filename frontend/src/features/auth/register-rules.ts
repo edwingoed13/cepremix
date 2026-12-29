@@ -11,17 +11,18 @@ export function isUsername(value: string): boolean {
   return /^[A-Za-z0-9._-]{3,24}$/.test(value.trim())
 }
 
-export function passwordRules(password: string, username: string, email: string): { text: string; ok: boolean }[] {
+export function passwordRules(password: string, username: string, email: string): { text: string; ok: boolean; fix: string }[] {
   const low = password.toLowerCase()
   const own = [username, email.split('@')[0] ?? ''].map((part) => part.trim().toLowerCase())
   const bytes = new TextEncoder().encode(password).length
   return [
-    bytes > 72 ? { text: 'Máximo 72 caracteres', ok: false } : { text: '8 caracteres o más', ok: [...password].length >= 8 },
-    { text: 'Una letra', ok: /\p{L}/u.test(password) },
-    { text: 'Un número', ok: /[0-9]/.test(password) },
+    bytes > 72 ? { text: 'Máximo 72 caracteres', ok: false, fix: 'La contraseña es demasiado larga' } : { text: '8 caracteres o más', ok: [...password].length >= 8, fix: 'La contraseña necesita al menos 8 caracteres' },
+    { text: 'Una letra', ok: /\p{L}/u.test(password), fix: 'A la contraseña le falta una letra' },
+    { text: 'Un número', ok: /[0-9]/.test(password), fix: 'A la contraseña le falta un número' },
     {
       text: 'Sin tu usuario ni correo',
       ok: password.length > 0 && !own.some((part) => part.length >= 4 && low.includes(part)),
+      fix: 'La contraseña no puede llevar tu usuario ni tu correo',
     },
   ]
 }

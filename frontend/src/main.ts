@@ -31,7 +31,8 @@ createApp(App).use(createPinia()).use(router).use(VueQueryPlugin).mount('#app')
 // PWA: registrar el service worker solo en producción (en dev interferiría con el HMR)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+    // ?v=2: Cloudflare guardó el sw.js antiguo; con otra dirección se recibe siempre el actual
+    navigator.serviceWorker.register('/sw.js?v=2', { updateViaCache: 'none' })
       .then((registration) => registration.update())
       .catch(() => {})
   })

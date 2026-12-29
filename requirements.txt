@@ -9,5 +9,6 @@ ffmpeg-python>=0.2.0
 bcrypt>=4.1.0
 python-multipart>=0.0.6
 httpx>=0.24.0
+faster-whisper>=1.1; platform_machine == "x86_64" or platform_machine == "AMD64"  # opcional: pone tiempos a las letras que no los traen (align.py)
 ytmusicapi>=1.8  # búsqueda por canciones/álbumes/artistas (music.py)
 pyjwt[crypto]>=2.8  # verificar el JWT de Cloudflare Access (crear salas desde internet)
