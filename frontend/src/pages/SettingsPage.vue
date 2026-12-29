@@ -20,6 +20,7 @@ import {
   Sparkles,
   ArrowDownCircle,
   Trash2,
+  Download,
 } from 'lucide-vue-next'
 import { RouterLink, useRouter } from 'vue-router'
 import { theme, toggleTheme } from '@/shared/lib/theme'
@@ -28,12 +29,14 @@ import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useOfflineStore } from '@/features/offline/offline.store'
+import { useInstallStore } from '@/features/install/install.store'
 import UserAvatar from '@/shared/ui/UserAvatar.vue'
 
 const ui = useUiStore()
 const player = usePlayerStore()
 const lib = useLibraryStore()
 const auth = useAuthStore()
+const installer = useInstallStore()
 const router = useRouter()
 
 const realSpectrum = computed(() => player.spectrumEnabled)
@@ -148,6 +151,17 @@ async function logout(): Promise<void> {
         <Clock :size="18" /><strong>{{ lib.history.length }}</strong><span>Historial</span>
       </RouterLink>
     </div>
+
+    <template v-if="!installer.installed">
+      <p class="group-h">Aplicación</p>
+      <ul class="settings">
+        <li class="item" role="button" tabindex="0" @click="installer.install()" @keydown.enter="installer.install()">
+          <span class="ic"><Download :size="18" /></span>
+          <span class="label">Instalar CEPREMIX <small>Ábrela como una app en este dispositivo</small></span>
+          <ChevronRight :size="16" class="chev" />
+        </li>
+      </ul>
+    </template>
 
     <p class="group-h">Apariencia y sonido</p>
     <ul class="settings">

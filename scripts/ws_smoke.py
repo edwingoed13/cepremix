@@ -8,8 +8,10 @@ contacts YouTube or plays audio.
 import asyncio
 import json
 import os
+import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -255,12 +257,8 @@ async def test_private_access_and_delete(client):
             await receive_type(socket, "state")
             if DATA_DIR:
                 # Solo en un servidor de prueba aislado: simular una sesión vencida.
-                path = Path(DATA_DIR) / "sessions.json"
-                sessions = json.loads(path.read_text(encoding="utf-8"))
-                sessions[token]["created_at"] = time.time() - 90000
-                replacement = path.with_suffix(".wsqa.tmp")
-                replacement.write_text(json.dumps(sessions), encoding="utf-8")
-                os.replace(replacement, path)
+                with closing(sqlite3.connect(Path(DATA_DIR) / "cepremix.db", timeout=10)) as db, db:
+                    db.execute("UPDATE room_sessions SET created_at = ? WHERE token = ?", (time.time() - 90000, token))
                 async with connect(ws_url(rid, session_token=token)) as expired:
                     await receive_type(expired, "access_denied")
                     try:

@@ -9,7 +9,10 @@ export interface SavedPending {
   email: string
   resendAt: number
   expiresAt: number
+  method?: 'cloudflare'
 }
+/** Página bajo /acceso/*: Cloudflare Access pide allí el código antes de mostrarla. */
+export const ACCESS_REGISTER_PATH = '/acceso/registro'
 const KEY = 'auth:pending-registration'
 
 export function savePending(p: PendingRegistration): SavedPending {
@@ -18,6 +21,7 @@ export function savePending(p: PendingRegistration): SavedPending {
     email: p.email,
     resendAt: Date.now() + p.resend_in * 1000,
     expiresAt: Date.now() + p.expires_in * 1000,
+    ...(p.method ? { method: p.method } : {}),
   }
   localStorage.setItem(KEY, JSON.stringify(saved))
   return saved

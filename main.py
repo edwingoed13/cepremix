@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from youtube_search import YoutubeSearch
 import bcrypt
 import accounts  # cuentas de usuario + biblioteca por usuario (SQLite)
+import store  # canciones, salas y sesiones de sala (misma base SQLite)
 
 # Importaciones de pytubefix (comentadas temporalmente hasta instalar)
 try:
@@ -29,35 +30,14 @@ YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "")
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*")
 MEDIA_DIR = "media"
 DIST_DIR = "frontend/dist"  # build del front nuevo (Vue); si no existe, se sirve el monolito index.html
-DB_FILE = "db.json"
-ROOMS_FILE = "rooms.json"
-USERS_FILE = "users.json"
-SESSIONS_FILE = "sessions.json"
 ROOM_SESSION_TTL = 24 * 3600
 ROOM_WS_SEND_TIMEOUT = 3
 
 os.makedirs(MEDIA_DIR, exist_ok=True)
-if not os.path.exists(DB_FILE): open(DB_FILE, "w").write("{}")
-if not os.path.exists(ROOMS_FILE): open(ROOMS_FILE, "w").write("{}")
-if not os.path.exists(USERS_FILE): open(USERS_FILE, "w").write("{}")
-if not os.path.exists(SESSIONS_FILE): open(SESSIONS_FILE, "w").write("{}")
-
-def load_json(path, default):
-    try:
-        with open(path, "r", encoding="utf-8") as f: return json.load(f)
-    except Exception: return default
-
-def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f: json.dump(data, f, indent=2, ensure_ascii=False)
 
 def mmss(sec: float) -> str:
     s = max(0, int(sec))
     return f"{s//60}:{s%60:02d}"
-
-# ---- DB y Locks ----
-_db_lock = asyncio.Lock()
-_users_lock = asyncio.Lock()
-_sessions_lock = asyncio.Lock()
 
 # ---- Rate Limiting para yt-dlp ----
 # Según docs: ~300 videos/hora para guest sessions (~1000 requests/hora)
@@ -65,18 +45,6 @@ _ytdlp_request_times = []  # Lista de timestamps de requests
 _ytdlp_lock = asyncio.Lock()
 YTDLP_MAX_REQUESTS_PER_HOUR = 250  # Margen de seguridad: 250 en lugar de 300
 YTDLP_MIN_INTERVAL = 5  # Mínimo 5 segundos entre requests
-
-def db_read() -> Dict[str, Any]: return load_json(DB_FILE, {})
-def db_write(db: Dict[str, Any]): save_json(DB_FILE, db)
-
-def rooms_read() -> Dict[str, Any]: return load_json(ROOMS_FILE, {})
-def rooms_write(rooms: Dict[str, Any]): save_json(ROOMS_FILE, rooms)
-
-def users_read() -> Dict[str, Any]: return load_json(USERS_FILE, {})
-def users_write(users: Dict[str, Any]): save_json(USERS_FILE, users)
-
-def sessions_read() -> Dict[str, Any]: return load_json(SESSIONS_FILE, {})
-def sessions_write(sessions: Dict[str, Any]): save_json(SESSIONS_FILE, sessions)
 
 # ---- Anti-bot helpers ----
 USER_AGENTS = [
@@ -262,11 +230,9 @@ def _get_yt_stream_info_pytubefix(url_or_id: str) -> Dict[str, Any]:
     if not PYTUBEFIX_AVAILABLE:
         raise Exception("pytubefix no está disponible")
 
-    db = db_read()
-
     # Si ya existe, verificar si podemos usarlo
-    if url_or_id in db:
-        cached = db[url_or_id]
+    cached = store.get_track(url_or_id)
+    if cached:
         timestamp = cached.get("timestamp", 0)
         mode = cached.get("mode", "pytubefix")
 
@@ -321,9 +287,7 @@ def _get_yt_stream_info_pytubefix(url_or_id: str) -> Dict[str, Any]:
         }
 
         # Guardar en DB
-        db = db_read()
-        db[vid] = rec
-        db_write(db)
+        store.save_track(rec)
         print(f"[PYTUBEFIX] Éxito extrayendo {title} ({duration}s)")
         return rec
 
@@ -347,15 +311,11 @@ def _get_yt_stream_info_pytubefix(url_or_id: str) -> Dict[str, Any]:
         "error": error_msg,
         "mode": "unavailable"
     }
-    db = db_read()
-    db[url_or_id] = rec
-    db_write(db)
+    store.save_track(rec)
     raise Exception(error_msg)
 
 async def ensure_track(url_or_id: str) -> Dict[str, Any]:
     """Crea track con metadata simplificado usando solo búsqueda de YouTube"""
-    db = db_read()
-
     # Extraer video ID de URL si es necesario
     video_id = url_or_id
     if "youtube.com" in url_or_id or "youtu.be" in url_or_id:
@@ -366,8 +326,9 @@ async def ensure_track(url_or_id: str) -> Dict[str, Any]:
             video_id = url_or_id.split("youtu.be/")[1].split("?")[0]
 
     # Si ya existe en DB, retornar inmediatamente
-    if video_id in db:
-        return db[video_id]
+    existing = store.get_track(video_id)
+    if existing:
+        return existing
 
     print(f"[HYBRID-TRACK] Creando track híbrido para {video_id}")
 
@@ -433,8 +394,7 @@ async def ensure_track(url_or_id: str) -> Dict[str, Any]:
         }
 
     # Guardar en DB
-    db[video_id] = record
-    db_write(db)
+    store.save_track(record)
 
     return record
 
@@ -491,12 +451,10 @@ class Room:
 
     async def get_queue_detailed(self) -> List[Dict[str, Any]]:
         async with self.queue_lock:
-            db = db_read()
-            return [db[i] for i in self.queue if i in db]
+            return store.get_tracks(self.queue)
 
     def public_state(self) -> Dict[str, Any]:
-        db = db_read()
-        cur = db.get(self.player.current_id) if self.player.current_id else None
+        cur = store.get_track(self.player.current_id)
         pos = self.player.pos()
         duration = self.player.duration if cur else 0
         return {
@@ -560,9 +518,8 @@ async def get_or_create_room(room_id: str, user_id: Optional[str] = None,
     async with rooms_lock:
         if room_id not in rooms:
             # Intentar cargar de disco
-            all_rooms = rooms_read()
-            if room_id in all_rooms:
-                room_data = all_rooms[room_id]
+            room_data = store.get_room(room_id)
+            if room_data:
                 room = Room(
                     room_id,
                     room_data.get("name", ""),
@@ -578,15 +535,14 @@ async def get_or_create_room(room_id: str, user_id: Optional[str] = None,
                 # Crear nueva room
                 room = Room(room_id, created_by=user_id, is_public=is_public, password_hash=password_hash)
                 # Guardar en disco
-                all_rooms[room_id] = {
+                store.save_room({
                     "id": room_id,
                     "name": room.name,
                     "created_by": user_id,
                     "is_public": is_public,
                     "password_hash": password_hash,
                     "queue": []
-                }
-                rooms_write(all_rooms)
+                })
             rooms[room_id] = room
         return rooms[room_id]
 
@@ -597,10 +553,9 @@ async def save_room_state(room: Room):
     async with rooms_lock:
         if rooms.get(room.id) is not room:
             return
-        all_rooms = rooms_read()
-        if room.id not in all_rooms:
+        if not store.get_room(room.id):
             return
-        all_rooms[room.id] = {
+        store.save_room({
             "id": room.id,
             "name": room.name,
             "created_by": room.created_by,
@@ -608,8 +563,7 @@ async def save_room_state(room: Room):
             "password_hash": room.password_hash,
             "owner_token_hash": room.owner_token_hash,
             "queue": room.queue
-        }
-        rooms_write(all_rooms)
+        })
 
 def _hash_owner_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -622,7 +576,7 @@ def _room_live_info(room_id: str, is_public: bool) -> Dict[str, Any]:
         return {"listeners": 0, "now_playing": None}
     now_playing = None
     if is_public and live.player.current_id:
-        cur = db_read().get(live.player.current_id)
+        cur = store.get_track(live.player.current_id)
         if cur:
             now_playing = {
                 "id": cur["id"],
@@ -691,8 +645,7 @@ async def room_maybe_autostart_internal(room: Room):
             await room_broadcast_state(room)
             return
 
-        db = db_read()
-        meta = db.get(next_id)
+        meta = store.get_track(next_id)
 
         if meta:
             print(f"[DEBUG] Found valid track {next_id}: {meta.get('title')}")
@@ -827,6 +780,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Music Realtime FastAPI", lifespan=lifespan)
 accounts.init_db()
+store.init(accounts.DB_PATH)
 app.include_router(accounts.router)  # /api/auth/*, /api/me/library (antes del catch-all del SPA)
 import music  # búsqueda estilo Spotify con YouTube Music: /api/music/search, /api/music/album/{id}
 app.include_router(music.router)
@@ -850,7 +804,7 @@ CF_ACCESS_TEAM = os.getenv("CF_ACCESS_TEAM", "").strip()  # p. ej. "bold-dawn-12
 CF_ACCESS_AUD = os.getenv("CF_ACCESS_AUD", "").strip()    # opcional: "Application Audience (AUD) Tag"
 _cf_jwks = None
 
-def _cf_access_identity(request: Request) -> Optional[Dict[str, Any]]:
+def _cf_access_identity(request: Request, check_aud: bool = True) -> Optional[Dict[str, Any]]:
     """Claims del JWT de Access si es válido (firma, emisor, caducidad y, si se configuró, AUD)."""
     token = request.headers.get("cf-access-jwt-assertion") or request.cookies.get("CF_Authorization")
     if not token or not CF_ACCESS_TEAM:
@@ -864,11 +818,15 @@ def _cf_access_identity(request: Request) -> Optional[Dict[str, Any]]:
         key = _cf_jwks.get_signing_key_from_jwt(token).key
         return jwt.decode(
             token, key, algorithms=["RS256"], issuer=issuer,
-            audience=CF_ACCESS_AUD or None, options={"verify_aud": bool(CF_ACCESS_AUD)},
+            audience=CF_ACCESS_AUD or None, options={"verify_aud": check_aud and bool(CF_ACCESS_AUD)},
         )
     except Exception as e:
         print(f"[ACCESS] JWT rechazado: {e}")
         return None
+
+# Registro: basta con que Access haya comprobado el correo, sea cual sea la aplicación del equipo
+accounts.access_identity = lambda request: _cf_access_identity(request, check_aud=False)
+app.post("/acceso/api/register")(accounts.confirm_with_access)  # misma acción bajo la ruta protegida
 
 async def _may_create_room(request: Request) -> bool:
     """Red de la oficina / esta PC: siempre. Desde internet: solo con Access válido."""
@@ -892,19 +850,9 @@ async def cleanup_old_sessions():
     while True:
         await asyncio.sleep(3600)  # 1 hora
         try:
-            async with _sessions_lock:
-                sessions = sessions_read()
-                current_time = time.time()
-                # Eliminar sesiones mayores a 24 horas
-                old_tokens = [
-                    token for token, data in sessions.items()
-                    if current_time - data.get("created_at", 0) > ROOM_SESSION_TTL
-                ]
-                for token in old_tokens:
-                    del sessions[token]
-                if old_tokens:
-                    sessions_write(sessions)
-                    print(f"[CLEANUP] Eliminadas {len(old_tokens)} sesiones antiguas")
+            removed = store.purge_room_sessions(ROOM_SESSION_TTL)
+            if removed:
+                print(f"[CLEANUP] Eliminadas {removed} sesiones antiguas")
         except Exception as e:
             print(f"[CLEANUP] Error: {e}")
 
@@ -915,9 +863,9 @@ def health_check():
     from datetime import datetime
 
     # Estadísticas básicas
-    db = db_read()
-    total_tracks = len(db)
-    unavailable_tracks = len([t for t in db.values() if t.get("mode") == "unavailable"])
+    counts = store.track_counts()
+    total_tracks = counts["total"]
+    unavailable_tracks = counts["unavailable"]
     success_rate = ((total_tracks - unavailable_tracks) / total_tracks * 100) if total_tracks > 0 else 100
 
     # Estado del sistema de detección de bot
@@ -952,33 +900,18 @@ class TrackMetadata(BaseModel):
 
 @app.get("/api/tracks")
 def api_tracks():
-    return list(db_read().values())
+    return store.all_tracks()
 
 @app.post("/api/admin/clear-cache")
 def api_clear_cache(request: Request, track_ids: List[str] = Body(default=[])):
     """Limpia el cache de tracks específicos o todos si no se especifican"""
     if not _is_local_request(request):  # administración solo desde la PC del servidor
         return JSONResponse({"error": "Solo disponible desde el servidor"}, status_code=403)
-    db = db_read()
-
     if not track_ids:
-        # Limpiar solo tracks no disponibles
-        cleared = 0
-        for track_id in list(db.keys()):
-            if db[track_id].get("mode") == "unavailable":
-                del db[track_id]
-                cleared += 1
-        db_write(db)
+        cleared = store.delete_unavailable_tracks()
         return {"message": f"Cache limpiado: {cleared} tracks no disponibles eliminados"}
-    else:
-        # Limpiar tracks específicos
-        cleared = 0
-        for track_id in track_ids:
-            if track_id in db:
-                del db[track_id]
-                cleared += 1
-        db_write(db)
-        return {"message": f"Cache limpiado: {cleared} tracks eliminados"}
+    cleared = store.delete_tracks(track_ids)
+    return {"message": f"Cache limpiado: {cleared} tracks eliminados"}
 
 @app.post("/api/admin/reset-bot-detection")
 def api_reset_bot_detection(request: Request):
@@ -1003,38 +936,26 @@ async def api_add_track(payload: TrackIn):
 @app.patch("/api/tracks/metadata")
 async def api_update_track_metadata(payload: TrackMetadata):
     """Actualiza metadata de un track (título y duración) para sincronización"""
-    async with _db_lock:
-        db = db_read()
-        track = db.get(payload.id)
+    # Actualizar solo los campos proporcionados
+    changes: Dict[str, Any] = {}
+    if payload.title and not payload.title.startswith('YouTube Video'):
+        changes["title"] = payload.title
+    if payload.seconds and payload.seconds > 0:
+        changes["seconds"] = changes["duration"] = payload.seconds  # Sincronizar ambos campos
 
-        if not track:
-            return {"error": "Track not found", "id": payload.id}
+    if not store.update_track(payload.id, **changes):
+        return {"error": "Track not found", "id": payload.id}
 
-        # Actualizar solo los campos proporcionados
-        updated = False
-        if payload.title and not payload.title.startswith('YouTube Video'):
-            track["title"] = payload.title
-            updated = True
+    if changes:
+        print(f"[METADATA] Updated {payload.id}: title={payload.title}, seconds={payload.seconds}")
+        try:
+            # Avisar a todas las salas de que cambió la metadata
+            for room in list(rooms.values()):
+                await room_broadcast_state(room)
+        except Exception as e:
+            print(f"[METADATA] Broadcasting error (non-critical): {e}")
 
-        if payload.seconds and payload.seconds > 0:
-            track["seconds"] = payload.seconds
-            track["duration"] = payload.seconds  # Sincronizar ambos campos
-            updated = True
-
-        if updated:
-            db_write(db)
-            print(f"[METADATA] Updated {payload.id}: title={payload.title}, seconds={payload.seconds}")
-
-            # Re-enable broadcasting now that queue synchronization is fixed
-            try:
-                # Notify all rooms that track metadata has been updated
-                for room in rooms.values():
-                    await room_broadcast_state(room)
-                print(f"[METADATA] Broadcasting re-enabled - state synchronized across all rooms")
-            except Exception as e:
-                print(f"[METADATA] Broadcasting error (non-critical): {e}")
-
-        return {"success": updated, "id": payload.id}
+    return {"success": bool(changes), "id": payload.id}
 
 async def get_video_duration_api(video_id: str) -> int:
     """Obtiene la duración real de un video usando YouTube Data API v3"""
@@ -1138,20 +1059,18 @@ async def api_get_metadata(video_id: str):
         # **NUEVA ESTRATEGIA**: Desactivar yt-dlp completamente y usar híbrido
 
         # Intentar obtener metadata de la base de datos primero
-        async with _db_lock:
-            db = db_read()
-            existing_track = db.get(video_id)
-            if existing_track and not existing_track.get('title', '').startswith('YouTube Video'):
-                print(f"[HYBRID-API] Using existing metadata from database for {video_id}")
-                return {
-                    "id": video_id,
-                    "title": existing_track.get('title', f'YouTube Video {video_id}'),
-                    "duration": existing_track.get('seconds', 180),
-                    "seconds": existing_track.get('seconds', 180),
-                    "uploader": existing_track.get('uploader', 'Unknown'),
-                    "thumbnail": existing_track.get('thumbnail', f'https://i.ytimg.com/vi/{video_id}/hqdefault.jpg'),
-                    "source": "database_cached"
-                }
+        existing_track = store.get_track(video_id)
+        if existing_track and not existing_track.get('title', '').startswith('YouTube Video'):
+            print(f"[HYBRID-API] Using existing metadata from database for {video_id}")
+            return {
+                "id": video_id,
+                "title": existing_track.get('title', f'YouTube Video {video_id}'),
+                "duration": existing_track.get('seconds', 180),
+                "seconds": existing_track.get('seconds', 180),
+                "uploader": existing_track.get('uploader', 'Unknown'),
+                "thumbnail": existing_track.get('thumbnail', f'https://i.ytimg.com/vi/{video_id}/hqdefault.jpg'),
+                "source": "database_cached"
+            }
 
         # Buscar metadata usando YouTube Search
         print(f"[HYBRID-API] Searching for {video_id} using YouTube Search")
@@ -1602,12 +1521,10 @@ async def audio_proxy(request: Request, video_id: str):
 # Streaming: modo directo o archivo local
 @app.api_route("/stream/{track_id}", methods=["GET", "HEAD"])
 async def stream(request: Request, track_id: str):
-    db = db_read()
-
-    if track_id not in db:
+    track = store.get_track(track_id)
+    if not track:
         return JSONResponse({"error": "Track no encontrado"}, status_code=404)
 
-    track = db[track_id]
     mode = track.get("mode", STREAMING_MODE)
 
     # MODO HÍBRIDO: No procesar con servidor, usar cliente
@@ -1765,10 +1682,10 @@ async def stream(request: Request, track_id: str):
 def check_ready(video_id: str):
     """Verifica si un video está descargado y listo para reproducir"""
     file_path = os.path.join(MEDIA_DIR, f"{video_id}.mp3")
-    db = db_read()
+    track = store.get_track(video_id)
 
     # Verificar si existe el archivo y está en la base de datos
-    if os.path.exists(file_path) and video_id in db:
+    if os.path.exists(file_path) and track:
         file_size = os.path.getsize(file_path)
         return JSONResponse({
             "ready": True,
@@ -1808,7 +1725,6 @@ def check_ready(video_id: str):
 @app.get("/api/rooms")
 async def api_list_rooms():
     """Lista todas las rooms disponibles (sin exponer el password_hash)"""
-    all_rooms = rooms_read()
     rooms_safe = [
         {
             "id": r.get("id"),
@@ -1819,7 +1735,7 @@ async def api_list_rooms():
             "queue": r.get("queue", []),
             **_room_live_info(r.get("id"), r.get("is_public", True)),
         }
-        for r in all_rooms.values()
+        for r in store.list_rooms()
     ]
     return {"rooms": rooms_safe}
 
@@ -1877,11 +1793,10 @@ async def api_join_room(room_id: str, request: Request):
     print(f"[JOIN] room_id={room_id}, password={'***' if password else 'None'}")
 
     # Obtener la room
-    all_rooms = rooms_read()
-    if room_id not in all_rooms:
+    room_data = store.get_room(room_id)
+    if not room_data:
         return JSONResponse({"error": "Room no encontrada"}, status_code=404)
 
-    room_data = all_rooms[room_id]
     is_public = room_data.get("is_public", True)
     password_hash = room_data.get("password_hash")
 
@@ -1890,10 +1805,7 @@ async def api_join_room(room_id: str, request: Request):
     # Si es pública, permitir acceso directo
     if is_public:
         session_token = str(uuid.uuid4())
-        async with _sessions_lock:
-            sessions = sessions_read()
-            sessions[session_token] = {"room_id": room_id, "created_at": time.time()}
-            sessions_write(sessions)
+        store.add_room_session(session_token, room_id)
         return {
             "success": True,
             "session_token": session_token,
@@ -1914,10 +1826,7 @@ async def api_join_room(room_id: str, request: Request):
 
     # Contraseña correcta, generar token de sesión
     session_token = str(uuid.uuid4())
-    async with _sessions_lock:
-        sessions = sessions_read()
-        sessions[session_token] = {"room_id": room_id, "created_at": time.time()}
-        sessions_write(sessions)
+    store.add_room_session(session_token, room_id)
 
     return {
         "success": True,
@@ -1930,7 +1839,7 @@ async def api_join_room(room_id: str, request: Request):
 async def api_get_room(room_id: str):
     """Obtiene información de una room"""
     # No crear rooms fantasma desde un simple GET: solo devolver las existentes (o la default).
-    if room_id != "default" and room_id not in rooms_read():
+    if room_id != "default" and not store.get_room(room_id):
         return JSONResponse({"error": "Room no encontrada"}, status_code=404)
     room = await get_or_create_room(room_id)
     return {
@@ -1947,7 +1856,7 @@ async def api_get_room(room_id: str):
 async def api_get_room_queue(room_id: str):
     """Obtiene solo la cola de una room específica"""
     # Un GET no debe crear salas fantasma (antes cualquier id creaba y persistía una sala).
-    if room_id != "default" and room_id not in rooms_read():
+    if room_id != "default" and not store.get_room(room_id):
         return JSONResponse({"error": "Room no encontrada"}, status_code=404)
     room = await get_or_create_room(room_id)
     return await room.get_queue_detailed()
@@ -1960,11 +1869,11 @@ async def api_delete_room(room_id: str, owner_token: str = Body("", embed=True))
     if room_id == "default":
         return JSONResponse({"error": "No se puede eliminar la room por defecto"}, status_code=403)
 
-    all_rooms = rooms_read()
-    if room_id not in all_rooms:
+    room_data = store.get_room(room_id)
+    if not room_data:
         return JSONResponse({"error": "Room no encontrada"}, status_code=404)
 
-    stored_hash = all_rooms[room_id].get("owner_token_hash")
+    stored_hash = room_data.get("owner_token_hash")
     # Salas antiguas sin owner_token_hash: nadie puede borrarlas por API (antes cualquiera podía).
     if not stored_hash or not owner_token or not hmac.compare_digest(_hash_owner_token(owner_token), stored_hash):
         return JSONResponse({"error": "Solo el creador puede eliminar esta room"}, status_code=403)
@@ -1983,11 +1892,7 @@ async def api_delete_room(room_id: str, owner_token: str = Body("", embed=True))
             await asyncio.gather(*(notify_and_close(ws) for ws in list(room.connections)))
             del rooms[room_id]
 
-        # Eliminar del archivo
-        all_rooms = rooms_read()
-        if room_id in all_rooms:
-            del all_rooms[room_id]
-            rooms_write(all_rooms)
+        store.delete_room(room_id)
 
     return {"success": True, "message": "Room eliminada correctamente"}
 
@@ -2009,19 +1914,18 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
     session_token = ws.query_params.get("session_token")
 
     # Verificar acceso a la room
-    all_rooms = rooms_read()
+    room_data = store.get_room(room_id)
     # La ruta legacy /ws debe funcionar también en una instalación sin salas guardadas.
-    if room_id == "default" and room_id not in all_rooms:
+    if room_id == "default" and not room_data:
         await get_or_create_room("default")
-        all_rooms = rooms_read()
+        room_data = store.get_room(room_id)
     # Códigos de cierre propios (4xxx): le dicen al cliente que NO reintente la conexión.
     #   4404 = la sala no existe · 4403 = acceso denegado (sala privada sin token válido)
-    if room_id not in all_rooms:
+    if not room_data:
         await ws.send_json({"type":"room_not_found","data":{"message":"Room no encontrada"}})
         await ws.close(code=4404)
         return
 
-    room_data = all_rooms[room_id]
     is_public = room_data.get("is_public", True)
 
     print(f"[WS] Intento de conexión a room {room_id}, is_public={is_public}, has_token={session_token is not None}")
@@ -2035,8 +1939,7 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
             return
 
         # Validar al conectar, sin esperar a la limpieza horaria de sesiones.
-        async with _sessions_lock:
-            session = sessions_read().get(session_token)
+        session = store.get_room_session(session_token)
         if not session:
             print(f"[WS] Rechazado: token inválido")
             await ws.send_json({"type":"access_denied","data":{"message":"Token de sesión inválido"}})
@@ -2127,40 +2030,34 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
                 try:
                     if hybrid_mode:
                         # Verificar si el track ya existe para evitar duplicados.
-                        # Read-modify-write protegido con _db_lock para no corromper db.json.
-                        async with _db_lock:
-                            db = db_read()
-                            if url_or_id in db:
-                                rec = db[url_or_id]
-                                # Enriquecer un registro placeholder si ahora llega metadata real del cliente
-                                meta_title = msg.get("title")
-                                if meta_title and str(rec.get("title", "")).startswith("YouTube Video"):
-                                    rec["title"] = meta_title
-                                    if msg.get("artist"): rec["uploader"] = msg.get("artist")
-                                    if msg.get("duration"): rec["seconds"] = rec["duration"] = int(msg.get("duration"))
-                                    if msg.get("thumbnail"): rec["thumbnail"] = msg.get("thumbnail")
-                                    db[url_or_id] = rec
-                                    db_write(db)
-                                    print(f"[HYBRID] Track {url_or_id} enriquecido: {rec['title']}")
-                            else:
-                                # Modo híbrido: usar la metadata que el cliente ya conoce (p. ej. desde
-                                # la búsqueda); fallback a placeholder solo si no llega nada.
-                                title = msg.get("title") or f"YouTube Video {url_or_id}"
-                                duration = int(msg.get("duration")) if msg.get("duration") else 180
-                                print(f"[HYBRID] Agregando track {url_or_id} en modo híbrido: {title}")
-                                rec = {
-                                    "id": url_or_id,
-                                    "title": title,
-                                    "seconds": duration,
-                                    "duration": duration,  # Sincronizar ambos campos
-                                    "mode": "hybrid",
-                                    "timestamp": time.time(),
-                                    "thumbnail": msg.get("thumbnail") or f"https://i.ytimg.com/vi/{url_or_id}/hqdefault.jpg",
-                                    "uploader": msg.get("artist") or "YouTube",
-                                }
-                                # Guardar en base de datos
-                                db[url_or_id] = rec
-                                db_write(db)
+                        rec = store.get_track(url_or_id)
+                        if rec:
+                            # Enriquecer un registro placeholder si ahora llega metadata real del cliente
+                            meta_title = msg.get("title")
+                            if meta_title and str(rec.get("title", "")).startswith("YouTube Video"):
+                                rec["title"] = meta_title
+                                if msg.get("artist"): rec["uploader"] = msg.get("artist")
+                                if msg.get("duration"): rec["seconds"] = rec["duration"] = int(msg.get("duration"))
+                                if msg.get("thumbnail"): rec["thumbnail"] = msg.get("thumbnail")
+                                store.save_track(rec)
+                                print(f"[HYBRID] Track {url_or_id} enriquecido: {rec['title']}")
+                        else:
+                            # Modo híbrido: usar la metadata que el cliente ya conoce (p. ej. desde
+                            # la búsqueda); fallback a placeholder solo si no llega nada.
+                            title = msg.get("title") or f"YouTube Video {url_or_id}"
+                            duration = int(msg.get("duration")) if msg.get("duration") else 180
+                            print(f"[HYBRID] Agregando track {url_or_id} en modo híbrido: {title}")
+                            rec = {
+                                "id": url_or_id,
+                                "title": title,
+                                "seconds": duration,
+                                "duration": duration,  # Sincronizar ambos campos
+                                "mode": "hybrid",
+                                "timestamp": time.time(),
+                                "thumbnail": msg.get("thumbnail") or f"https://i.ytimg.com/vi/{url_or_id}/hqdefault.jpg",
+                                "uploader": msg.get("artist") or "YouTube",
+                            }
+                            store.save_track(rec)
                         await room.send_to(ws, {"type":"ok","data":{"action":"queue:add","id":rec["id"]}})
                     else:
                         # Modo tradicional: procesar con yt-dlp

@@ -18,6 +18,8 @@ export interface PendingRegistration {
   pending: string
   email: string
   resend_in: number
+  /** 'cloudflare': el código lo pide Cloudflare Access en su propia página. */
+  method?: 'cloudflare'
   expires_in: number
 }
 
@@ -124,6 +126,19 @@ export const useAuthStore = defineStore('auth', () => {
     )
   }
 
+  /** Al volver de Cloudflare Access: crea la cuenta con el correo que ya comprobó. */
+  async function confirmWithAccess(pending: string): Promise<void> {
+    const init = { method: 'POST', redirect: 'manual', body: JSON.stringify({ pending }) } as const
+    try {
+      setSession(await apiFetch<AuthResponse>('/acceso/api/register', init))
+    } catch (e) {
+      // Si Access protege solo la página, esa ruta redirige (status 0) o no trae la identidad
+      const reason = e instanceof ApiError ? (e.body as { reason?: string } | null)?.reason : undefined
+      if (!(e instanceof ApiError) || (e.status !== 0 && reason !== 'access_required')) throw e
+      setSession(await apiFetch<AuthResponse>('/api/auth/register/access', init))
+    }
+  }
+
   function resendCode(pending: string): Promise<PendingRegistration> {
     return apiFetch<PendingRegistration>('/api/auth/register/resend', {
       method: 'POST',
@@ -149,5 +164,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
-  return { user, token, ready, isLoggedIn, uid, displayName, init, login, loginWithGoogle, register, verifyRegistration, resendCode, updateProfile, logout }
+  return { user, token, ready, isLoggedIn, uid, displayName, init, login, loginWithGoogle, register, verifyRegistration, confirmWithAccess, resendCode, updateProfile, logout }
 })

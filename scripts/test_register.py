@@ -109,6 +109,28 @@ class RegisterTests(unittest.TestCase):
         # Un correo sin verificar no une la cuenta con Google ni bloquea a su dueño
         self.assertNotEqual(self.google().json()["user"]["username"], "ana")
 
+    def test_cloudflare_access_confirms_the_mail(self):
+        self.on = False
+        who = {"email": "ana.p@gmail.com"}
+        cf = {"CF-Connecting-IP": "1.2.3.4"}
+        with patch.object(accounts, "REGISTER_WITH_ACCESS", True), patch.object(accounts, "access_identity", lambda _r: who):
+            self.assertEqual(self.client.get("/api/auth/config", headers=cf).json()["verification_method"], "cloudflare")
+            self.assertIsNone(self.client.get("/api/auth/config").json()["verification_method"])  # red local
+            r = self.client.post("/api/auth/register", json=GOOD, headers=cf).json()
+            self.assertEqual((r["method"], self.sent), ("cloudflare", []))
+            pending = r["pending"]
+            # Ni códigos inventados ni reenvíos sirven para saltarse a Cloudflare
+            self.assertEqual(self.post("register/verify", pending=pending, code="").status_code, 400)
+            self.assertEqual(self.post("register/resend", pending=pending).status_code, 409)
+            who["email"] = "otra@gmail.com"
+            self.assertEqual(self.post("register/access", pending=pending).json()["reason"], "other_email")
+            who["email"] = None
+            self.assertEqual(self.post("register/access", pending=pending).status_code, 403)
+            who["email"] = "Ana.P@gmail.com"
+            self.assertIn("token", self.post("register/access", pending=pending).json())
+            self.assertEqual(self.post("register/access", pending=pending).status_code, 410)
+        self.assertEqual(self.post("login", username="ana.p@gmail.com", password="musica88").status_code, 200)
+
     def test_google_joins_only_verified_google_mail(self):
         for i, (email, extra, status) in enumerate((
             ("uno@gmail.com", {}, 200), ("dos@colegio.pe", {"hd": "colegio.pe"}, 200), ("tres@yahoo.com", {}, 409),

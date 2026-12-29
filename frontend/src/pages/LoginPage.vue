@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { User, Lock, KeyRound, BadgeCheck, Eye, EyeOff, Check, Mail } from 'lucide-vue-next'
+import { User, Lock, KeyRound, BadgeCheck, Eye, EyeOff, Check, Mail, ShieldCheck } from 'lucide-vue-next'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { apiFetch, ApiError } from '@/shared/lib/api'
 import GoogleButton from '@/features/auth/GoogleButton.vue'
 import VerifyEmailStep from '@/features/auth/VerifyEmailStep.vue'
 import { isEmail, isUsername, passwordRules, suggestEmail } from '@/features/auth/register-rules'
-import { clearPending, loadPending, savePending, type SavedPending } from '@/features/auth/pending-registration'
+import { ACCESS_REGISTER_PATH, clearPending, loadPending, savePending, type SavedPending } from '@/features/auth/pending-registration'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,8 +21,11 @@ const email = ref('')
 /** Campos por los que ya se pasó: hasta entonces no se marcan como erróneos. */
 const touched = ref({ username: false, email: false })
 const serverError = ref<{ field: string; value: string; message: string } | null>(null)
-const waiting = ref<SavedPending | null>(loadPending())
+const waiting = ref<SavedPending | null>(null)
+const saved = loadPending()
+if (saved && saved.method !== 'cloudflare') waiting.value = saved // el de Cloudflare sigue en su página
 const emailLogin = ref(false)
+const viaCloudflare = ref(false)
 const displayName = ref('')
 const password = ref('')
 const confirmPassword = ref('')
@@ -36,10 +39,11 @@ const showConfirmPassword = ref(false)
 
 onMounted(async () => {
   try {
-    const cfg = await apiFetch<{ registration_code_required: boolean; google_client_id?: string | null; email_verification?: boolean }>('/api/auth/config')
+    const cfg = await apiFetch<{ registration_code_required: boolean; google_client_id?: string | null; email_verification?: boolean; verification_method?: string | null }>('/api/auth/config')
     codeRequired.value = cfg.registration_code_required
     googleClientId.value = cfg.google_client_id ?? null
     emailLogin.value = !!cfg.email_verification
+    viaCloudflare.value = cfg.verification_method === 'cloudflare'
   } catch {
     /* sin backend: el error saldrá al enviar */
   }
@@ -122,7 +126,9 @@ async function register(): Promise<void | false> {
     code: code.value.trim(),
   })
   if (!pending) return
-  waiting.value = savePending(pending)
+  const next = savePending(pending)
+  if (next.method === 'cloudflare') window.location.assign(ACCESS_REGISTER_PATH)
+  else waiting.value = next
   return false
 }
 function submit(): void {
@@ -299,6 +305,9 @@ function submitGoogle(credential: string): void {
           <input v-model="code" placeholder="Código de la oficina" aria-label="Código de registro" />
         </label>
 
+        <p v-if="mode === 'register' && viaCloudflare" class="next-step">
+          <ShieldCheck :size="16" /> Al continuar, Cloudflare te pedirá este mismo correo y te enviará un código para confirmarlo.
+        </p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
 
         <button class="btn btn--accent submit" type="submit" :disabled="!canSubmit || busy">
@@ -538,6 +547,19 @@ function submitGoogle(credential: string): void {
 .match-status.mismatch .status-icon {
   border-color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.next-step {
+  display: flex;
+  gap: 8px;
+  margin: 2px 2px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.next-step svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
 }
 .error {
   margin: 0;

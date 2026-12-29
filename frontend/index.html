@@ -16,6 +16,11 @@
       try {
         if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'
       } catch (e) {}
+      // El navegador puede ofrecer la instalación antes de que cargue la app: se guarda
+      addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault()
+        window.__installPrompt = e
+      })
     </script>
     <!-- Pantalla de carga: CSS en línea para que aparezca al instante, sin esperar al JS -->
     <style>

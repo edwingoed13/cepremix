@@ -2,6 +2,7 @@
 # Actualiza CEPREMIX en el servidor Docker con lo último de GitHub.
 #   bash repo/deploy/servidor/actualizar.sh           -> actualizar
 #   bash repo/deploy/servidor/actualizar.sh correo    -> configurar el Gmail que envía los códigos
+#   bash repo/deploy/servidor/actualizar.sh cloudflare -> que los códigos los mande Cloudflare Access
 #   bash repo/deploy/servidor/actualizar.sh volver    -> volver a la versión anterior
 # Carpeta esperada (BASE): docker-compose.yml, app/, data/ y repo/ (clon de GitHub).
 # No toca el túnel, ni el Dockerfile de app/, ni otros contenedores.
@@ -34,12 +35,28 @@ correo() {
   CEPREMIX_ENV_FILE="$BASE/correo.env" python3 repo/scripts/configurar_correo.py
   activar_correo
   docker compose up -d --no-build cepremix
-  esperar && curl -fs "$URL/api/auth/config" && echo
+  esperar && estado
+}
+
+# Cabecera que pone Cloudflare: así responde lo mismo que a quien entra desde internet
+estado() { curl -fs -H 'CF-Connecting-IP: 127.0.0.1' "$URL/api/auth/config" && echo; }
+
+cloudflare() {
+  if grep -q '^SMTP_HOST=.' correo.env 2>/dev/null; then
+    echo "Ya hay un Gmail configurado en correo.env y tiene prioridad. Borra sus líneas SMTP_* para usar Cloudflare."; exit 1
+  fi
+  touch correo.env; chmod 600 correo.env
+  grep -q '^REGISTER_WITH_ACCESS=' correo.env || echo 'REGISTER_WITH_ACCESS=on' >> correo.env
+  activar_correo
+  docker compose up -d --no-build cepremix
+  esperar && estado
 }
 
 actualizar() {
   echo "== 1/5 Código"
   git -C repo pull --ff-only
+  # Si este mismo script cambió, seguir con la versión nueva
+  if [[ -z "${YA_BAJADO:-}" ]]; then YA_BAJADO=1 exec bash repo/deploy/servidor/actualizar.sh; fi
 
   echo "== 2/5 Compilar la web"
   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$BASE/repo/frontend:/web" -w /web node:22-slim \
@@ -57,7 +74,7 @@ actualizar() {
 
   echo "== 4/5 Instalar"
   mkdir -p app/scripts app/frontend
-  cp repo/{main,music,accounts,mailer}.py repo/requirements.txt repo/index.html app/
+  cp repo/*.py repo/requirements.txt repo/index.html app/
   cp repo/scripts/*.py app/scripts/
   rm -rf app/frontend/dist
   cp -r repo/frontend/dist app/frontend/dist
@@ -71,7 +88,7 @@ actualizar() {
     volver
     exit 1
   fi
-  curl -fs "$URL/api/auth/config"; echo
+  estado
   echo "Listo. Copia en $BASE/$copia"
 }
 
@@ -80,8 +97,8 @@ main() {
   cd "$BASE"
   [[ -f docker-compose.yml && -d app && -d repo ]] || { echo "Falta docker-compose.yml, app/ o repo/ en $BASE"; exit 1; }
   case "${1:-actualizar}" in
-    actualizar|correo|volver) "${1:-actualizar}" ;;
-    *) echo "Uso: actualizar.sh [correo|volver]"; exit 1 ;;
+    actualizar|correo|cloudflare|volver) "${1:-actualizar}" ;;
+    *) echo "Uso: actualizar.sh [correo|cloudflare|volver]"; exit 1 ;;
   esac
 }
 main "$@"; exit

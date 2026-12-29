@@ -7,7 +7,9 @@ Cuentas de usuario y biblioteca personal (playlists, favoritos, historial) por u
 - Registro: abierto (pensado para la red de la oficina). Si se define REGISTRATION_CODE,
   hace falta ese código para crear cuenta.
 - Correo: si hay SMTP configurado (ver mailer.py), la cuenta solo se crea tras escribir el código
-  de 6 cifras enviado al correo. Sin SMTP se crea directamente y el correo queda sin verificar.
+  de 6 cifras enviado al correo. Con REGISTER_WITH_ACCESS=on, a quien llega por Cloudflare el
+  código se lo manda Cloudflare Access (como al crear salas). Sin ninguno de los dos se crea
+  directamente y el correo queda sin verificar.
 - Google: el navegador entrega un ID token firmado por Google y aquí se comprueba su firma,
   destinatario y caducidad. La cuenta se reconoce por el `sub` de Google. Solo se une a una cuenta
   con contraseña si esta tiene el mismo correo ya verificado y Google es quien gestiona ese correo.
@@ -25,7 +27,7 @@ import smtplib
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import bcrypt
 import jwt
@@ -60,6 +62,9 @@ COMMON_PASSWORDS = {
     "contraseña123", "contrasena1", "contrasena123", "clave123", "clave1234", "peru1234", "puno1234",
     "cepreuna1", "cepreuna123", "cepremix1", "cepremix123",
 }
+REGISTER_WITH_ACCESS = os.getenv("REGISTER_WITH_ACCESS", "").strip().lower() in ("1", "on", "true", "yes")
+# La pone main.py: identidad (con `email`) que Cloudflare Access comprobó, o None
+access_identity: Optional[Callable[[Request], Optional[Dict[str, Any]]]] = None
 CODE_TTL = 15 * 60
 CODE_ATTEMPTS = 5
 RESEND_WAIT = 60
@@ -189,10 +194,20 @@ def _unauthorized() -> JSONResponse:
 router = APIRouter(prefix="/api")
 
 
+def _verification(request: Request) -> Optional[str]:
+    """Cómo se confirma el correo de quien se registra: 'code', 'cloudflare' o None."""
+    if mailer.enabled():
+        return "code"
+    if REGISTER_WITH_ACCESS and access_identity and "cf-connecting-ip" in request.headers:
+        return "cloudflare"
+    return None
+
+
 @router.get("/auth/config")
-def auth_config():
+def auth_config(request: Request):
+    method = _verification(request)
     return {"registration_code_required": bool(REGISTRATION_CODE), "google_client_id": GOOGLE_CLIENT_ID or None,
-            "email_verification": mailer.enabled()}
+            "email_verification": bool(method), "verification_method": method}
 
 
 def _error(message: str, status: int, **extra: Any) -> JSONResponse:
@@ -214,12 +229,12 @@ def _password_problem(password: str, username: str, email: str) -> Optional[str]
     return None
 
 
-def _taken(c: sqlite3.Connection, username: str, email: str) -> Optional[JSONResponse]:
+def _taken(c: sqlite3.Connection, username: str, email: str, only_verified: bool = True) -> Optional[JSONResponse]:
     if c.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
         return _error("Ese usuario ya existe. Prueba con otro", 409, field="username")
     row = c.execute(
         "SELECT google_sub, password_hash FROM users WHERE email = ? AND email_verified >= ?",
-        (email, 1 if mailer.enabled() else 0),
+        (email, int(only_verified)),
     ).fetchone()
     if row and row["google_sub"] and not row["password_hash"]:
         return _error("Ese correo ya tiene cuenta. Entra con el botón de Google", 409, field="email")
@@ -301,9 +316,10 @@ def register(
         return _error(problem, 400, field="password")
     pw_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
-    if not mailer.enabled():
+    method = _verification(request)
+    if not method:
         with _lock, _connect() as c:
-            taken = _taken(c, username, email)
+            taken = _taken(c, username, email, only_verified=False)
             return taken or _create_user(c, username, display_name, pw_hash, email, False)
 
     now = time.time()
@@ -320,6 +336,8 @@ def register(
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (pending, username, display_name, pw_hash, email, code_hash, now, now + CODE_TTL),
         )
+    if method == "cloudflare":  # el código lo manda y lo comprueba Access; ver confirm_with_access
+        return {"pending": pending, "email": email, "method": method, "resend_in": 0, "expires_in": CODE_TTL}
     failed = _send_code(email, mail_code)
     if failed:
         with _lock, _connect() as c:
@@ -332,6 +350,14 @@ def _pending(c: sqlite3.Connection, pending: str) -> Optional[sqlite3.Row]:
     return c.execute(
         "SELECT * FROM pending_registrations WHERE id = ? AND expires_at > ?", (pending, time.time())
     ).fetchone()
+
+
+def _finish(c: sqlite3.Connection, row: sqlite3.Row) -> Any:
+    """Correo confirmado: crea la cuenta, salvo que alguien se quedara antes con el usuario o el correo."""
+    c.execute("DELETE FROM pending_registrations WHERE id = ?", (row["id"],))
+    return _taken(c, row["username"], row["email"]) or _create_user(
+        c, row["username"], row["display_name"], row["password_hash"], row["email"], True
+    )
 
 
 @router.post("/auth/register/verify")
@@ -348,15 +374,29 @@ def verify_registration(pending: str = Body(...), code: str = Body(...)):
             if not left:
                 return _error("Demasiados intentos. Pide un código nuevo", 429)
             return _error(f"Código incorrecto. Te queda{'n' if left > 1 else ''} {left} intento{'s' if left > 1 else ''}", 400)
-        # Alguien pudo quedarse con el usuario o el correo mientras llegaba el código
-        c.execute("DELETE FROM pending_registrations WHERE id = ?", (pending,))
-        return _taken(c, row["username"], row["email"]) or _create_user(
-            c, row["username"], row["display_name"], row["password_hash"], row["email"], True
-        )
+        return _finish(c, row)
+
+
+@router.post("/auth/register/access")
+def confirm_with_access(request: Request, pending: str = Body(..., embed=True)):
+    """Termina el registro con el correo que Cloudflare Access acaba de comprobar."""
+    identity = access_identity(request) if access_identity else None
+    email = str((identity or {}).get("email") or "").strip().lower()
+    if not email:
+        return _error("Cloudflare aún no ha confirmado tu correo", 403, reason="access_required")
+    with _lock, _connect() as c:
+        row = _pending(c, pending)
+        if not row:
+            return _error("El registro caducó. Vuelve a crear la cuenta", 410)
+        if email != row["email"]:
+            return _error(f"Confirmaste {email}, pero te registraste con {row['email']}", 409, reason="other_email")
+        return _finish(c, row)
 
 
 @router.post("/auth/register/resend")
 def resend_code(request: Request, pending: str = Body(..., embed=True)):
+    if not mailer.enabled():
+        return _error("El código lo envía Cloudflare. Vuelve a crear la cuenta", 409)
     now = time.time()
     code, code_hash = _new_code(pending)
     with _lock, _connect() as c:

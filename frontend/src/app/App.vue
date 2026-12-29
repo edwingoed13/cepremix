@@ -14,6 +14,7 @@ import PromptSheet from '@/shared/ui/PromptSheet.vue'
 import AddToPlaylistSheet from '@/features/library/AddToPlaylistSheet.vue'
 import OfflineBanner from '@/features/offline/OfflineBanner.vue'
 import OfflinePopup from '@/features/offline/OfflinePopup.vue'
+import InstallPopup from '@/features/install/InstallPopup.vue'
 import OfflinePage from '@/features/offline/OfflinePage.vue'
 import { useAmbientColor } from '@/features/player/ambient'
 import { hideSplash } from '@/shared/lib/splash'
@@ -27,7 +28,7 @@ const router = useRouter()
 // Hasta que el router resuelve la primera página (y comprueba la sesión) la ruta aún
 // no existe: sin esto se pintaba el sidebar un instante antes de saltar al login.
 const ready = ref(false)
-const isLoginPage = computed(() => route.name === 'login')
+const isLoginPage = computed(() => route.name === 'login' || route.name === 'access-register')
 const online = useOnline()
 // Pantallas que no tienen nada que mostrar sin servidor: en su lugar, la música descargada
 const ONLINE_ONLY = new Set(['home', 'search', 'rooms', 'room', 'album', 'access-create-room'])
@@ -81,6 +82,7 @@ watch(
     <!-- Hosts globales de UI -->
     <AppToast />
     <OfflinePopup v-if="ready" />
+    <InstallPopup v-if="ready" />
     <PromptSheet />
     <AddToPlaylistSheet />
 

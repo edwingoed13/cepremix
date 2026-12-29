@@ -15,6 +15,8 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue') },
     // Protegida por Cloudflare Access: tras el código por correo, crea la sala y entra
     { path: '/acceso/crear-sala', name: 'access-create-room', component: () => import('@/pages/AccessCreateRoomPage.vue') },
+    // También tras Cloudflare Access: termina el registro con el correo confirmado
+    { path: '/acceso/registro', name: 'access-register', component: () => import('@/pages/AccessRegisterPage.vue') },
   ],
   scrollBehavior: () => ({ top: 0 }),
 })
@@ -31,7 +33,7 @@ router.beforeEach(async (to) => {
       : { name: 'home' }
   }
 
-  if (!auth.isLoggedIn) {
+  if (!auth.isLoggedIn && to.name !== 'access-register') {
     return { name: 'login', query: { next: to.fullPath } }
   }
   return true
