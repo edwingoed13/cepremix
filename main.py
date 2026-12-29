@@ -927,12 +927,13 @@ def api_reset_bot_detection(request: Request):
     return {"message": f"Contador de detección de bot reseteado (era: {old_count})"}
 
 @app.post("/api/tracks")
-async def api_add_track(payload: TrackIn):
+async def api_add_track(payload: TrackIn, request: Request):
     rec = await ensure_track(payload.urlOrId)
     if payload.enqueue:
         # Legacy: usar room "default"
         room = await get_or_create_room("default")
         await room_enqueue_track(room, rec["id"])
+        store.log_request(rec["id"], accounts.current_user(request), "default")
     return rec
 
 @app.patch("/api/tracks/metadata")
@@ -2078,6 +2079,7 @@ async def ws_room_endpoint(ws: WebSocket, room_id: str):
                         else:
                             await room.send_to(ws, {"type":"ok","data":{"action":"queue:add","id":rec["id"]}})
                     await room_enqueue_track(room, rec["id"])
+                    store.log_request(rec["id"], account, room_id)
                 except Exception as e:
                     error_msg = str(e)
                     if "Servicio temporalmente no disponible" in error_msg:

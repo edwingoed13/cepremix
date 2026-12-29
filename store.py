@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS tracks (
     thumbnail  TEXT,
     mode       TEXT,
     timestamp  REAL,
-    extra      TEXT NOT NULL DEFAULT '{}'   -- resto de campos (stream_url, url, error...)
+    extra      TEXT NOT NULL DEFAULT '{}',  -- resto de campos (stream_url, url, error...)
+    requested_by TEXT,                      -- último usuario que la pidió en una sala
+    requested_at REAL
 );
 CREATE INDEX IF NOT EXISTS tracks_mode ON tracks(mode);
 CREATE TABLE IF NOT EXISTS rooms (
@@ -48,6 +50,18 @@ CREATE TABLE IF NOT EXISTS room_sessions (
     room_id    TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS track_requests (  -- historial: quién pidió o buscó qué
+    id       INTEGER PRIMARY KEY,
+    action   TEXT NOT NULL,                  -- 'pidio' (en una sala) o 'busco'
+    user_id  TEXT,                           -- NULL = sin cuenta
+    username TEXT NOT NULL,
+    track_id TEXT,                           -- solo en 'pidio'
+    query    TEXT,                           -- solo en 'busco'
+    room_id  TEXT,
+    at       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS track_requests_user ON track_requests(user_id, at);
+CREATE INDEX IF NOT EXISTS track_requests_track ON track_requests(track_id);
 CREATE TABLE IF NOT EXISTS lyrics (
     song_key   TEXT PRIMARY KEY,            -- "artista|título" normalizados
     data       BLOB NOT NULL,               -- JSON comprimido; lista vacía = no tiene letra
@@ -57,7 +71,15 @@ CREATE TABLE IF NOT EXISTS json_imports (
     file        TEXT PRIMARY KEY,
     imported_at REAL NOT NULL
 );
+-- Lo mismo que track_requests, para leerlo directamente al abrir la base
+CREATE VIEW IF NOT EXISTS pedidos AS
+    SELECT datetime(r.at, 'unixepoch', 'localtime') AS fecha, r.username AS usuario, r.action AS accion,
+           COALESCE(t.title, r.query, r.track_id) AS musica, t.uploader AS artista, rooms.name AS sala
+    FROM track_requests r LEFT JOIN tracks t ON t.id = r.track_id LEFT JOIN rooms ON rooms.id = r.room_id
+    ORDER BY r.at DESC;
 """
+GUEST = "invitado"
+TYPING_SECONDS = 30  # lo que se sigue escribiendo en este tiempo cuenta como la misma búsqueda
 TRACK_COLUMNS = {
     "title": str, "uploader": str, "seconds": (int, float), "thumbnail": str, "mode": str, "timestamp": (int, float),
 }
@@ -75,6 +97,10 @@ def init(path: str, json_dir: str = ".") -> None:
         _conn.execute("PRAGMA synchronous = NORMAL")  # con WAL no se corrompe ante un corte de luz
         _conn.execute("PRAGMA foreign_keys = ON")
         _conn.executescript(SCHEMA)
+        have = {row["name"] for row in _conn.execute("PRAGMA table_info(tracks)")}
+        for column, kind in (("requested_by", "TEXT"), ("requested_at", "REAL")):  # bases anteriores
+            if column not in have:
+                _conn.execute(f"ALTER TABLE tracks ADD COLUMN {column} {kind}")
         for name, load in (("db.json", _import_tracks), ("rooms.json", _import_rooms), ("sessions.json", _import_sessions)):
             _import_json(os.path.join(json_dir, name), name, load)
 
@@ -223,6 +249,39 @@ def delete_tracks(ids: Iterable[str]) -> int:
 def delete_unavailable_tracks() -> int:
     with _transaction() as c:
         return c.execute("DELETE FROM tracks WHERE mode = 'unavailable'").rowcount
+
+
+# ---- Quién pidió o buscó qué ----
+# No sale en get_track/all_tracks a propósito: esos datos llegan a cualquiera por la API.
+def log_request(track_id: str, user: Optional[Dict[str, Any]], room_id: str) -> None:
+    now, name = time.time(), user["username"] if user else GUEST
+    with _transaction() as c:
+        c.execute("UPDATE tracks SET requested_by = ?, requested_at = ? WHERE id = ?", (name, now, track_id))
+        c.execute(
+            "INSERT INTO track_requests (action, user_id, username, track_id, room_id, at) VALUES ('pidio', ?, ?, ?, ?, ?)",
+            (user["id"] if user else None, name, track_id, room_id, now),
+        )
+
+
+def log_search(query: str, user: Optional[Dict[str, Any]]) -> None:
+    """Se busca mientras se escribe: 'rox', 'roxet', 'roxette' queda como una sola búsqueda."""
+    query, now = " ".join(query.split())[:120], time.time()
+    if not user or len(query) < 2:
+        return
+    with _transaction() as c:
+        last = c.execute(
+            "SELECT id, query FROM track_requests WHERE user_id = ? AND action = 'busco' AND at > ? ORDER BY at DESC, id DESC LIMIT 1",
+            (user["id"], now - TYPING_SECONDS),
+        ).fetchone()
+        if last and last["query"].casefold().startswith(query.casefold()):
+            return  # repetida, o la está borrando
+        if last and query.casefold().startswith(last["query"].casefold()):
+            c.execute("UPDATE track_requests SET query = ?, at = ? WHERE id = ?", (query, now, last["id"]))
+        else:
+            c.execute(
+                "INSERT INTO track_requests (action, user_id, username, query, at) VALUES ('busco', ?, ?, ?, ?)",
+                (user["id"], user["username"], query, now),
+            )
 
 
 # ---- Letras ----

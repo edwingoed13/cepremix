@@ -19,7 +19,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+
+import accounts
+import store
 
 router = APIRouter(prefix="/api/music", tags=["music"])
 
@@ -213,8 +216,9 @@ def _album_sync(album_id: str) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------------- rutas
 @router.get("/search")
-async def music_search(q: str = "", scope: str = "all"):
+async def music_search(request: Request, q: str = "", scope: str = "all"):
     term = q.strip()[:120]
+    store.log_search(term, accounts.current_user(request))
     if not term:
         return {"source": "ytmusic", "top": None, "songs": [], "albums": [], "artists": [], "videos": [], "mixes": []}
     tracks_only = scope == "tracks"

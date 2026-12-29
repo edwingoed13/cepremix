@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -51,6 +52,31 @@ class StoreTests(unittest.TestCase):
         self.open()  # reiniciar no resucita lo borrado
         self.assertIsNone(store.get_room("p1"))
         self.assertTrue(os.path.exists(os.path.join(self.dir, "db.json")))
+
+    def test_who_requested_or_searched(self):
+        # base de antes, sin las columnas nuevas
+        old = sqlite3.connect(self.db)
+        old.execute("CREATE TABLE tracks (id TEXT PRIMARY KEY, title TEXT, uploader TEXT, seconds REAL, thumbnail TEXT, "
+                    "mode TEXT, timestamp REAL, extra TEXT NOT NULL DEFAULT '{}')")
+        old.execute("INSERT INTO tracks (id, title) VALUES ('a', 'Canción')")
+        old.commit(), old.close()
+        self.open(), self.open()
+        ana, luis = {"id": "1", "username": "ana"}, {"id": "2", "username": "luis"}
+        store.log_request("a", ana, "default")
+        store.log_request("a", luis, "default")
+        store.save_track({**store.get_track("a"), "title": "Canción 2"})  # no borra quién la pidió
+        for text in ("ro", "roxe", "Roxette", "Roxette", "Rox"):
+            store.log_search(text, ana)
+        store.log_search("roxette hits", luis)
+        store.log_search("shakira", ana)
+        store.log_search("nadie", None)
+        store.log_request("a", None, "default")
+        rows = [tuple(r) for r in store._rows("SELECT username, action, COALESCE(query, track_id) FROM track_requests ORDER BY id")]
+        self.assertEqual(rows, [("ana", "pidio", "a"), ("luis", "pidio", "a"), ("ana", "busco", "Roxette"),
+                                ("luis", "busco", "roxette hits"), ("ana", "busco", "shakira"), ("invitado", "pidio", "a")])
+        self.assertEqual(store._rows("SELECT requested_by FROM tracks")[0][0], "invitado")
+        self.assertIn("Canción 2", [r["musica"] for r in store._rows("SELECT * FROM pedidos")])
+        self.assertNotIn("requested_by", store.all_tracks()[0])  # la API pública no lo enseña
 
     def test_damaged_json_is_kept_and_retried(self):
         self.write("db.json", '{"a": {"id"')
