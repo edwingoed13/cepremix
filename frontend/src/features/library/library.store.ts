@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { Track, Playlist } from '@/entities/track'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -15,6 +15,9 @@ import {
 import { withLocalAudio, withoutLocalAudio } from './local-only'
 import { markLocalPlayed, storedIds } from '@/features/offline/local-audio'
 import { useOfflineStore } from '@/features/offline/offline.store'
+
+/** Canciones que se recuerdan además del historial (~200 KB). */
+const OLDER_LIMIT = 900
 
 /**
  * Biblioteca personal: favoritos, historial y playlists.
@@ -34,6 +37,8 @@ export const useLibraryStore = defineStore('library', () => {
   const favorites = ref<Track[]>([])
   const history = ref<Track[]>([])
   const playlists = ref<Playlist[]>([])
+  /** Lo que ya no cabe en el historial: solo en este dispositivo, para encontrarlo al buscar. */
+  const older = shallowRef<Track[]>([])
 
   /* ---------------- copia local por "ámbito" (anónimo o cuenta) ---------------- */
   const prefix = computed(() => (auth.user ? `lib:${auth.user.id}:` : 'lib:'))
@@ -177,6 +182,8 @@ export const useLibraryStore = defineStore('library', () => {
       // La copia local coincide con el servidor salvo que quedaran cambios sin subir
       if (auth.user) lastSynced = localStorage.getItem(p + 'dirty') ? DIRTY : JSON.stringify(withoutLocalAudio(local))
       apply(local)
+      const saved = readJson<unknown>(p + 'older', [])
+      older.value = Array.isArray(saved) ? (saved as Track[]) : []
       if (auth.user) void pull({ importAnon: true })
     },
     { immediate: true },
@@ -187,7 +194,7 @@ export const useLibraryStore = defineStore('library', () => {
     () => auth.user?.id,
     (_now, before) => {
       if (before && !auth.user) {
-        for (const k of ['favorites', 'history', 'playlists', 'version', 'dirty'])
+        for (const k of ['favorites', 'history', 'playlists', 'version', 'dirty', 'older'])
           localStorage.removeItem(`lib:${before}:${k}`)
       }
     },
@@ -237,16 +244,31 @@ export const useLibraryStore = defineStore('library', () => {
     favorites.value = favorites.value.filter((t) => t.id !== trackId)
   }
 
+  function setOlder(list: Track[]): void {
+    older.value = list
+    try {
+      localStorage.setItem(prefix.value + 'older', JSON.stringify(list))
+    } catch {
+      /* sin espacio: seguirá disponible hasta cerrar la app */
+    }
+  }
   function addToHistory(track: Track): void {
     const rest = history.value.filter((t) => t.id !== track.id)
     rest.unshift(track)
     history.value = rest.slice(0, HISTORY_LIMIT)
+    const out = rest.slice(HISTORY_LIMIT)
+    if (out.length) {
+      const ids = new Set(out.map((t) => t.id))
+      setOlder([...out, ...older.value.filter((t) => !ids.has(t.id))].slice(0, OLDER_LIMIT))
+    }
   }
   function removeFromHistory(trackId: string): void {
     history.value = history.value.filter((t) => t.id !== trackId)
+    if (older.value.some((t) => t.id === trackId)) setOlder(older.value.filter((t) => t.id !== trackId))
   }
   function clearHistory(): void {
     history.value = []
+    setOlder([])
   }
 
   function createPlaylist(name: string): Playlist {
@@ -308,6 +330,7 @@ export const useLibraryStore = defineStore('library', () => {
   return {
     favorites,
     history,
+    older,
     playlists,
     isFavorite,
     toggleFavorite,

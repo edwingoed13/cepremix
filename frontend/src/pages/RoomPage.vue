@@ -26,6 +26,7 @@ import EqBars from '@/shared/ui/EqBars.vue'
 import AudioSpectrum from '@/features/player/AudioSpectrum.vue'
 import type { Track } from '@/entities/track'
 import { searchRoomTracks } from '@/features/search/search.api'
+import { usePersonalSearch } from '@/features/search/usePersonalSearch'
 import ListenerAvatars from '@/features/rooms/ListenerAvatars.vue'
 import { useRoomStore } from '@/features/rooms/room.store'
 import { usePlayerStore } from '@/features/player/player.store'
@@ -55,7 +56,13 @@ const { data: found, isFetching: searching, isError: searchFailed } = useQuery({
   enabled: computed(() => searchTerm.value.length >= 2),
   staleTime: 5 * 60_000,
 })
-const searchResults = computed<Track[]>(() => (found.value ?? []).slice(0, 12))
+/** Lo ya escuchado sale al instante y primero; lo demás se suma al llegar de la red. */
+const mine = usePersonalSearch(searchInput, () => true, 4)
+const searchResults = computed<Track[]>(() => {
+  const own = new Set(mine.value.map((t) => t.id))
+  const rest = searchReady.value ? (found.value ?? []).filter((t) => !own.has(t.id)) : []
+  return [...mine.value, ...rest].slice(0, 12)
+})
 const password = ref('')
 const joining = ref(false)
 
@@ -306,18 +313,20 @@ async function unlock(): Promise<void> {
           <input ref="searchField" v-model="searchInput" type="search" placeholder="Canción o artista…" aria-label="Buscar canciones para añadir a la sala" autocomplete="off" />
         </label>
         <p v-if="searchInput.trim().length < 2" class="search-hint">Escribe una canción o artista y toca + para añadirla a la cola.</p>
-        <p v-else-if="!searchReady || searching" class="search-hint" role="status">Buscando canciones…</p>
-        <p v-else-if="searchFailed" class="search-hint" role="alert">No se pudo buscar. Inténtalo de nuevo.</p>
-        <ul v-else-if="searchResults.length" class="search-results">
+        <ul v-if="searchInput.trim().length >= 2 && searchResults.length" class="search-results">
           <li v-for="track in searchResults" :key="track.id">
             <button class="search-result" :aria-label="`Añadir ${track.title} a la sala`" @click="room.enqueue(track)">
               <ArtworkImage :src="track.thumbnail" :video-id="track.id" alt="" />
-              <span class="result-meta"><strong>{{ track.title }}</strong><small>{{ track.artist }}</small></span>
+              <span class="result-meta"><strong>{{ track.title }}</strong><small><b v-if="mine.includes(track)" class="own">De tu música</b>{{ track.artist }}</small></span>
               <Plus :size="20" class="result-add" />
             </button>
           </li>
         </ul>
-        <p v-else class="search-hint">No se encontraron canciones para esa búsqueda.</p>
+        <template v-if="searchInput.trim().length >= 2">
+          <p v-if="!searchReady || searching" class="search-hint" role="status">Buscando {{ mine.length ? 'más ' : '' }}canciones…</p>
+          <p v-else-if="searchFailed" class="search-hint" role="alert">No se pudo buscar. Inténtalo de nuevo.</p>
+          <p v-else-if="!searchResults.length" class="search-hint">No se encontraron canciones para esa búsqueda.</p>
+        </template>
       </section>
 
       <form class="adder" @submit.prevent="addLink">
@@ -521,6 +530,7 @@ async function unlock(): Promise<void> {
 .search-hint { margin: var(--space-3) 0 0; color: var(--text-muted); font-size: 13px; }
 .search-results { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: 4px; }
 .search-result { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; padding: 8px; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.own { margin-right: 6px; color: var(--accent); font-weight: 700; }
 .search-result:hover { background: var(--surface-2); }
 .search-result img { flex: none; width: 46px; height: 46px; border-radius: 7px; object-fit: cover; background: var(--surface-2); }
 .result-meta { flex: 1; min-width: 0; display: grid; gap: 2px; }

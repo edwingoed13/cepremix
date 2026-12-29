@@ -10,6 +10,8 @@ import AlbumCard from '@/shared/ui/AlbumCard.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import { searchAll, albumTypeLabel, type MusicAlbum } from '@/features/search/search.api'
+import { matchTerms } from '@/features/search/personal'
+import { usePersonalSearch } from '@/features/search/usePersonalSearch'
 import { GENRES, MOODS } from '@/features/search/browse'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useRoomStore } from '@/features/rooms/room.store'
@@ -25,6 +27,8 @@ const q = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const debounced = refDebounced(q, 350)
 const term = computed(() => debounced.value.trim())
 const hasQuery = computed(() => term.value.length > 0)
+/** Lo ya escuchado, guardado o descargado: sale en cada tecla, antes que la red. */
+const mine = usePersonalSearch(q, () => room.connected)
 const recent = useLocalStorage<string[]>('search:recent', [])
 
 // La búsqueda vive en la URL (?q=): se puede compartir y "atrás" funciona
@@ -59,7 +63,11 @@ const showAllSongs = ref(false)
 const showAllVideos = ref(false)
 
 const top = computed(() => results.value?.top ?? null)
-const songs = computed(() => results.value?.songs ?? [])
+const pastTerms = computed(() => matchTerms(recent.value, q.value))
+const songs = computed(() => {
+  const own = new Set(mine.value.map((t) => t.id)) // ya salen arriba
+  return (results.value?.songs ?? []).filter((t) => !own.has(t.id))
+})
 const videos = computed(() => results.value?.videos ?? [])
 const mixes = computed(() => results.value?.mixes ?? [])
 const albums = computed(() => results.value?.albums ?? [])
@@ -82,13 +90,14 @@ const topQueue = computed<Track[]>(() => {
 const topIsCurrent = computed(() => !!player.current && topQueue.value.some((t) => t.id === player.current?.id))
 
 function remember(t: string): void {
-  recent.value = [t, ...recent.value.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 8)
+  recent.value = [t, ...recent.value.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 20)
 }
 
 function playFrom(list: Track[], i: number): void {
   const t = list[i]
   if (!t) return
-  remember(term.value)
+  // Lo propio se encuentra a medio escribir: "me enamo" no sirve como búsqueda reciente
+  if (!mine.value.some((own) => own.id === t.id)) remember(q.value.trim() || term.value)
   if (room.connected) room.enqueue(t)
   else player.playQueue(list, i)
 }
@@ -140,8 +149,19 @@ function browse(query: string): void {
     </p>
 
     <!-- Resultados -->
-    <template v-if="hasQuery">
-      <div v-if="isFetching && !hasAny" class="results">
+    <template v-if="hasQuery || mine.length">
+      <section v-if="mine.length || pastTerms.length" class="mine">
+        <h2 v-if="mine.length" class="col-h">De tu música</h2>
+        <ul v-if="mine.length" class="list">
+          <li v-for="(t, i) in mine" :key="t.id">
+            <TrackRow :track="t" dense show-more @select="playFrom([...mine, ...songs], i)" @more="ui.openAddToPlaylist(t)" />
+          </li>
+        </ul>
+        <div v-if="pastTerms.length" class="chips past">
+          <button v-for="r in pastTerms" :key="r" class="chip" @click="browse(r)"><Clock :size="13" /> {{ r }}</button>
+        </div>
+      </section>
+      <div v-if="!hasAny && (isFetching || !hasQuery)" class="results">
         <div class="skel sk-top" />
         <div class="sk-list">
           <div v-for="n in 5" :key="n" class="skel sk-row" />
@@ -150,8 +170,8 @@ function browse(query: string): void {
       <EmptyState
         v-else-if="isError"
         :icon="ServerCrash"
-        title="No se pudo buscar"
-        hint="¿Está corriendo el backend en :8000?"
+        :title="mine.length ? 'No se pudo buscar más' : 'No se pudo buscar'"
+        hint="Revisa tu conexión e inténtalo de nuevo"
       />
       <template v-else-if="hasAny">
         <div class="results">
@@ -248,7 +268,7 @@ function browse(query: string): void {
           </ul>
         </section>
       </template>
-      <EmptyState v-else :icon="Search" title="Sin resultados" hint="Prueba con otro término" />
+      <EmptyState v-else-if="!mine.length" :icon="Search" title="Sin resultados" hint="Prueba con otro término" />
     </template>
 
     <!-- Explorar (sin búsqueda) -->
@@ -259,7 +279,7 @@ function browse(query: string): void {
           <button class="sec-link" @click="recent = []">Borrar</button>
         </div>
         <div class="chips">
-          <button v-for="r in recent" :key="r" class="chip" @click="browse(r)">
+          <button v-for="r in recent.slice(0, 8)" :key="r" class="chip" @click="browse(r)">
             <Clock :size="13" /> {{ r }}
           </button>
         </div>
@@ -358,6 +378,12 @@ function browse(query: string): void {
   display: grid;
   gap: var(--space-6);
   margin-top: var(--space-5);
+}
+.mine {
+  margin-top: var(--space-5);
+}
+.past {
+  margin-top: var(--space-3);
 }
 .col-h {
   margin: 0 0 var(--space-3);
