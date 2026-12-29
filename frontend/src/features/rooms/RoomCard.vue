@@ -228,4 +228,7 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
     --w: 196px;
   }
 }
+@media (min-width: 1800px) {
+  .rc { --w: 232px; }
+}
 </style>

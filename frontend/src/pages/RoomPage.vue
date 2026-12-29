@@ -210,7 +210,7 @@ async function unlock(): Promise<void> {
     </form>
   </div>
 
-  <div v-else class="room-page">
+  <div v-else class="room-page narrow">
     <!-- Cabecera inmersiva: carátula difuminada (Apple Music) -->
     <header class="hero">
       <div class="hero-bg" :style="{ background: heroBg }">
@@ -620,13 +620,10 @@ async function unlock(): Promise<void> {
 
 @media (min-width: 1024px) {
   .hero-inner {
-    padding: var(--space-6) var(--space-8) var(--space-8);
+    padding: var(--space-6) var(--gutter) var(--space-8);
   }
   .name {
     font-size: 64px;
-  }
-  .body {
-    max-width: 1000px;
   }
 }
 @media (max-width: 600px) {

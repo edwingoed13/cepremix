@@ -67,7 +67,7 @@ function openAlbum(a: MusicAlbum): void {
 </script>
 
 <template>
-  <div class="al-page">
+  <div class="al-page narrow">
     <header class="hero" :style="{ '--tint': tint ?? 'var(--surface-3)' }">
       <div class="hero-inner">
         <button class="icon-btn back" aria-label="Volver" @click="back">
@@ -210,7 +210,7 @@ function openAlbum(a: MusicAlbum): void {
 }
 @media (min-width: 1024px) {
   .hero-inner {
-    padding: var(--space-6) var(--space-8) var(--space-6);
+    padding: var(--space-6) var(--gutter) var(--space-6);
   }
   .hero-main {
     flex-direction: row;

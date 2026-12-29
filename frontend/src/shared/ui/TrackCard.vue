@@ -148,4 +148,7 @@ function onFab(): void {
     --w: 172px;
   }
 }
+@media (min-width: 1800px) {
+  .card { --w: 208px; }
+}
 </style>

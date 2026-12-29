@@ -392,7 +392,9 @@ async function logout(): Promise<void> {
 }
 @media (min-width: 1024px) {
   .page {
+    --gutter: var(--space-8);
     max-width: 760px;
+    margin-inline: auto;
   }
   .avatar {
     width: 128px;

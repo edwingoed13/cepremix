@@ -9,6 +9,8 @@ import Sidebar from '@/shared/ui/Sidebar.vue'
 import MiniPlayer from '@/features/player/MiniPlayer.vue'
 import FullPlayer from '@/features/player/FullPlayer.vue'
 import DesktopPlayerBar from '@/features/player/DesktopPlayerBar.vue'
+import NowPanel from '@/features/player/NowPanel.vue'
+import { panelFits, panelWanted } from '@/features/player/now-panel'
 import AppToast from '@/shared/ui/AppToast.vue'
 import PromptSheet from '@/shared/ui/PromptSheet.vue'
 import AddToPlaylistSheet from '@/features/library/AddToPlaylistSheet.vue'
@@ -35,6 +37,7 @@ const online = useOnline()
 const ONLINE_ONLY = new Set(['home', 'search', 'rooms', 'room', 'album', 'access-create-room'])
 const showOffline = computed(() => !online.value && ONLINE_ONLY.has(String(route.name)))
 const showChrome = computed(() => ready.value && !isLoginPage.value)
+const showPanel = computed(() => isDesktop.value && showChrome.value && !!player.current && panelFits.value && panelWanted.value)
 onMounted(() => {
   player.init('yt-player')
   void router.isReady().finally(() => {
@@ -54,7 +57,7 @@ watch(
 
 <template>
   <!-- data-engine: motor de audio activo (diagnóstico y pruebas automáticas) -->
-  <div :class="!ready || isLoginPage ? 'shell-login' : isDesktop ? 'shell-d' : 'shell-m'" :data-engine="player.engineName">
+  <div :class="[!ready || isLoginPage ? 'shell-login' : isDesktop ? 'shell-d' : 'shell-m', { 'with-panel': showPanel }]" :data-engine="player.engineName">
     <!-- Navegación desktop -->
     <Sidebar v-if="isDesktop && showChrome" class="g-sidebar" />
 
@@ -67,6 +70,9 @@ watch(
         </Transition>
       </RouterView>
     </main>
+
+    <!-- Con el reproductor ampliado abierto sobra: dibujaría la letra dos veces -->
+    <div v-if="showPanel" class="g-panel"><NowPanel v-if="!player.isFullOpen" /></div>
 
     <!-- Reproductor ampliado (ambos layouts) -->
     <Transition name="slide-up">
@@ -128,6 +134,20 @@ watch(
     'bar bar';
   height: 100dvh;
   overflow: hidden;
+}
+/* Monitores anchos: tercera columna con lo que suena */
+.shell-d.with-panel {
+  --panel: clamp(430px, 23vw, 640px);
+  grid-template-columns: 248px minmax(0, 1fr) var(--panel);
+  grid-template-areas:
+    'sidebar content panel'
+    'bar bar bar';
+}
+.g-panel {
+  grid-area: panel;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
 }
 .g-sidebar {
   grid-area: sidebar;

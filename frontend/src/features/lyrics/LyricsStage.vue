@@ -398,6 +398,9 @@ button.line:active { opacity: 1; scale: 0.97; }
   .lyrics { --size: clamp(28px, 2.7vw, 40px); }
   .line { padding: 11px 10px; }
 }
+@media (min-width: 1800px) {
+  .lyrics { --size: 48px; }
+}
 @media (orientation: landscape) and (max-height: 520px) {
   .lyrics { --size: 20px; }
   .line { padding: 5px 4px; }

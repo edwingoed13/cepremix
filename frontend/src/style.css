@@ -534,6 +534,9 @@ img {
 img.lb {
   scale: 1.34;
 }
+img.lb.wide {
+  scale: 1;
+}
 
 /* Listas */
 .list {
@@ -576,8 +579,22 @@ img.lb {
 /* ---- Ajustes para desktop (≥1024px) ---- */
 @media (min-width: 1024px) {
   .page {
-    padding: var(--space-8) var(--space-8) var(--space-10);
+    padding: var(--space-8) var(--gutter, var(--space-8)) var(--space-10);
     max-width: 1400px;
+  }
+  /* Con barra lateral el fondo ocupa todo el panel y el contenido se centra: --gutter es el margen
+     que sobra a cada lado (280px = barra lateral + márgenes + scroll) */
+  :where(.g-content) {
+    --gutter: max(var(--space-8), (100vw - 280px - var(--panel, 0px) - 2100px) / 2);
+  }
+  :where(.g-content) .page {
+    max-width: none;
+  }
+  .g-content .state {
+    --gutter: var(--space-8);
+  }
+  .g-content .narrow {
+    --gutter: max(var(--space-8), (100vw - 280px - var(--panel, 0px) - 1400px) / 2);
   }
   .large-title,
   .head h1 {
@@ -588,8 +605,8 @@ img.lb {
   }
   .hscroll {
     gap: var(--space-4);
-    margin: 0 calc(-1 * var(--space-8));
-    padding: 0 var(--space-8) var(--space-2);
+    margin: 0 calc(-1 * var(--gutter, var(--space-8)));
+    padding: 0 var(--gutter, var(--space-8)) var(--space-2);
   }
   .chips {
     margin: 0;

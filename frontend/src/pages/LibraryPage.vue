@@ -125,7 +125,7 @@ async function clearHistory(): Promise<void> {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page narrow">
     <header class="head top">
       <h1>Tu biblioteca</h1>
       <button class="icon-btn" aria-label="Nueva playlist" title="Nueva playlist" @click="newPlaylist()">

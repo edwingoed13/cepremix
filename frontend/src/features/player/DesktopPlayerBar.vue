@@ -16,8 +16,10 @@ import {
   Repeat,
   Repeat1,
   ListPlus,
+  PanelRight,
 } from 'lucide-vue-next'
 import { usePlayerStore } from './player.store'
+import { panelFits, panelWanted } from './now-panel'
 import { useLibraryStore } from '@/features/library/library.store'
 import { useRoomStore } from '@/features/rooms/room.store'
 import { useUiStore } from '@/shared/lib/ui.store'
@@ -135,6 +137,17 @@ function toggleFav(): void {
       <RouterLink v-if="room.active && room.roomId" :to="`/room/${room.roomId}`" class="room-pill">
         <span class="live-dot green" /> {{ room.roomName || 'Sala' }}
       </RouterLink>
+      <button
+        v-if="panelFits"
+        class="icon-btn muted sm"
+        :class="{ on: panelWanted }"
+        :aria-pressed="panelWanted"
+        aria-label="Panel Sonando ahora"
+        title="Panel Sonando ahora"
+        @click="panelWanted = !panelWanted"
+      >
+        <PanelRight :size="17" />
+      </button>
       <button class="icon-btn muted sm" aria-label="A continuación" title="A continuación" @click="player.openFull()">
         <ListMusic :size="17" />
       </button>
@@ -281,5 +294,9 @@ function toggleFav(): void {
 }
 .play:active {
   transform: scale(0.94);
+}
+@media (min-width: 1800px) {
+  .center { max-width: 960px; }
+  .vol { width: 150px; }
 }
 </style>

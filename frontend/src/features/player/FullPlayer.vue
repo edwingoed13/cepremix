@@ -134,8 +134,8 @@ function onTouchEnd(): void {
   >
     <!-- Fondo "vivo": la carátula difuminada se mueve lentamente (Apple Music) -->
     <div class="living" aria-hidden="true">
-      <ArtworkImage v-if="art" class="blob b1" :src="art" :video-id="player.current?.id" alt="" />
-      <ArtworkImage v-if="art" class="blob b2" :src="art" :video-id="player.current?.id" alt="" />
+      <ArtworkImage v-if="art" class="blob b1" soft :src="art" :video-id="player.current?.id" alt="" />
+      <ArtworkImage v-if="art" class="blob b2" soft :src="art" :video-id="player.current?.id" alt="" />
     </div>
     <div class="scrim" />
 
@@ -672,6 +672,15 @@ function onTouchEnd(): void {
     background: rgba(255, 255, 255, 0.16);
     color: #fff;
   }
+}
+/* Monitores anchos */
+@media (min-width: 1800px) {
+  .layout { max-width: 1760px; gap: 96px; }
+  .player-col { flex-basis: 640px; }
+  .art { height: min(100%, 54vh, 640px); }
+  .side { max-width: 720px; }
+  .side--lyrics { max-width: 1000px; }
+  .title { font-size: 28px; }
 }
 /* Móvil apaisado: carátula a la izquierda, controles a la derecha */
 @media (orientation: landscape) and (max-height: 520px) {

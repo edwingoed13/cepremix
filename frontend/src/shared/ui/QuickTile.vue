@@ -107,4 +107,9 @@ function onClick(): void {
     font-size: 14px;
   }
 }
+@media (min-width: 1800px) {
+  .tile { height: 76px; }
+  .art { width: 76px; height: 76px; }
+  .title { font-size: 15px; }
+}
 </style>

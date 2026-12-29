@@ -263,7 +263,7 @@ const greeting = ((): string => {
 .eyebrow-line { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); }
 .home-heading h1 { font-size: clamp(30px, 4vw, 42px); letter-spacing: -.045em; }
 .hero { position: relative; display: flex; align-items: center; min-height: 220px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: linear-gradient(120deg, #1c2325, #132023); isolation: isolate; margin-top: 22px !important; }
-.hero-art { position: absolute; inset: 0 0 0 auto; width: 50%; overflow: hidden; opacity: .86; }
+.hero-art { position: absolute; inset: 0 0 0 auto; width: 50%; overflow: hidden; opacity: .86; -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); }
 .hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .hero-symbol { position: absolute; right: 16%; top: 20%; width: 128px; height: 128px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.15); border-radius: 24px; background: rgba(255,255,255,.06); color: #d2f5e3; transform: rotate(-8deg); }
 .hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #182022 12%, rgba(24,32,34,.96) 43%, rgba(24,32,34,.14) 100%); }
@@ -304,7 +304,7 @@ const greeting = ((): string => {
 @media (max-width: 600px) {
   /* Portada a sangre completa con el texto abajo, como un cartel */
   .hero { align-items: flex-end; min-height: min(76vw, 320px); border-radius: 22px; box-shadow: 0 22px 50px -18px color-mix(in srgb, var(--ambient) 60%, transparent); }
-  .hero-art { inset: 0; width: 100%; opacity: 1; }
+  .hero-art { inset: 0; width: 100%; opacity: 1; -webkit-mask-image: none; mask-image: none; }
   .hero-shade { background: linear-gradient(180deg, rgba(8,12,13,.05) 0%, rgba(8,12,13,.3) 28%, rgba(8,12,13,.82) 62%, rgba(8,12,13,.97) 100%); }
   .hero-content { width: 100%; padding: 20px; }
   .hero h2 { font-size: clamp(24px, 7vw, 30px); }
@@ -477,5 +477,19 @@ const greeting = ((): string => {
   .mix {
     width: 196px;
   }
+}
+@media (min-width: 2200px) {
+  .picks { grid-auto-columns: calc((100% - 3 * var(--space-4)) / 4); }
+}
+/* Monitores anchos */
+@media (min-width: 1800px) {
+  .hero { min-height: 320px; }
+  .hero-content { width: min(60%, 860px); padding: 44px 52px; }
+  .hero h2 { font-size: 50px; }
+  .hero p { font-size: 16px; }
+  .hero-kicker, .home-eyebrow { font-size: 12px; }
+  .hero-play, .hero-secondary { min-height: 46px; font-size: 14px; }
+  .hero-play { padding: 0 20px; }
+  .mix { width: 232px; }
 }
 </style>
