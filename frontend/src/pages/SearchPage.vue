@@ -300,17 +300,21 @@ function browse(query: string): void {
   z-index: 5;
   margin: var(--space-4) calc(-1 * var(--space-4)) 0;
   padding: var(--space-2) var(--space-4);
-  background: linear-gradient(var(--page-bg) 70%, transparent);
+  /* Vidrio: deja ver el degradado del fondo y difumina lo que pasa por detrás */
+  background: color-mix(in srgb, var(--page-bg) 30%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
 }
 .searchbox {
   height: 54px;
-  background: var(--surface);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
   color: var(--text-muted);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
 }
 .searchbox:focus-within {
-  background: var(--surface-2);
+  background: var(--bg-elev);
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
@@ -365,13 +369,15 @@ function browse(query: string): void {
   position: relative;
   padding: var(--space-5);
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, var(--surface-2), var(--surface));
+  background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
   cursor: pointer;
   transition: background 0.2s;
 }
 .top:hover {
-  background: var(--surface-2);
+  background: var(--card-hover);
+  box-shadow: var(--shadow-hover);
 }
 .top-art {
   display: grid;
@@ -510,7 +516,9 @@ function browse(query: string): void {
   font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  transition: transform 0.15s;
+  box-shadow: var(--shadow-cover);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s;
 }
 .genre span {
   position: relative;
@@ -520,7 +528,10 @@ function browse(query: string): void {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(130deg, rgba(0,0,0,.2), rgba(0,0,0,.38));
+  /* Brillo arriba y sombra abajo: da volumen al color plano */
+  background:
+    radial-gradient(90% 120% at 100% 0%, rgba(255,255,255,.24), transparent 60%),
+    linear-gradient(130deg, rgba(0,0,0,.16), rgba(0,0,0,.42));
 }
 .genre:active {
   transform: scale(0.97);

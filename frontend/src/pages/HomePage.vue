@@ -250,6 +250,9 @@ const greeting = ((): string => {
   pointer-events: none;
   transition: background 0.8s ease;
 }
+[data-theme='light'] .glow {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ambient) 13%, transparent), transparent);
+}
 .home > :not(.glow) {
   position: relative;
 }
@@ -262,21 +265,21 @@ const greeting = ((): string => {
 .home-eyebrow { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 10px; color: var(--text-muted); font-size: 10px; font-weight: 800; letter-spacing: .13em; }
 .eyebrow-line { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); }
 .home-heading h1 { font-size: clamp(30px, 4vw, 42px); letter-spacing: -.045em; }
-.hero { position: relative; display: flex; align-items: center; min-height: 220px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: linear-gradient(120deg, #1c2325, #132023); isolation: isolate; margin-top: 22px !important; }
+.hero { position: relative; display: flex; align-items: center; min-height: 220px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: linear-gradient(120deg, #1c2325, #132023); box-shadow: 0 24px 50px -20px color-mix(in srgb, var(--ambient) 65%, transparent), var(--shadow-1); isolation: isolate; margin-top: 22px !important; }
 .hero-art { position: absolute; inset: 0 0 0 auto; width: 50%; overflow: hidden; opacity: .86; -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); }
 .hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .hero-symbol { position: absolute; right: 16%; top: 20%; width: 128px; height: 128px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.15); border-radius: 24px; background: rgba(255,255,255,.06); color: #d2f5e3; transform: rotate(-8deg); }
 .hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #182022 12%, rgba(24,32,34,.96) 43%, rgba(24,32,34,.14) 100%); }
 .hero-content { position: relative; width: min(68%, 580px); padding: 28px 32px; }
-.hero-kicker { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+.hero-kicker { color: #65df9b; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
 .hero h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: 10px 0 5px; color: #fff; font-size: clamp(25px, 3vw, 35px); line-height: 1.1; font-weight: 750; letter-spacing: -.04em; }
 .hero p { margin: 0; color: rgba(255,255,255,.67); font-size: 13px; line-height: 1.4; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px; margin-top: 16px; }
 .hero-play, .hero-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; border-radius: 9px; text-decoration: none; font-size: 12px; font-weight: 750; }
-.hero-play { border: 0; padding: 0 14px; background: var(--accent); color: var(--accent-ink); }
-.hero-play:hover { background: var(--accent-press); }
+.hero-play { border: 0; padding: 0 14px; background: var(--grad-accent); box-shadow: 0 6px 18px rgba(0,0,0,.28); color: var(--accent-ink); }
+.hero-play:hover { background: var(--grad-accent-hover); }
 .hero-secondary { padding: 0 4px; color: #e7f0ec; }
-.hero-secondary:hover { color: var(--accent); }
+.hero-secondary:hover { color: #65df9b; }
 .hero-play:active, .hero-secondary:active { transform: scale(.97); }
 .home .sec-head { margin-bottom: 16px; }
 .home .sec-head .kicker { color: var(--text-muted); font-size: 11px; font-weight: 650; letter-spacing: .02em; margin-bottom: 4px; }
@@ -362,7 +365,7 @@ const greeting = ((): string => {
   aspect-ratio: 1;
   border-radius: var(--radius);
   overflow: hidden;
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-cover);
 }
 .mix-cover img {
   position: absolute;

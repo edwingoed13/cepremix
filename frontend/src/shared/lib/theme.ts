@@ -7,6 +7,8 @@ export const theme = ref<ThemeName>(stored)
 
 function apply(name: ThemeName) {
   document.documentElement.dataset.theme = name
+  // Barra de estado del celular a juego con el tema
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', name === 'dark' ? '#0B0D0E' : '#EFF4F6')
   localStorage.setItem('theme', name)
 }
 apply(theme.value)

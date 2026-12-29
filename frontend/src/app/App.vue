@@ -108,7 +108,6 @@ watch(
   height: 100dvh;
   min-height: 100dvh;
   overflow-y: auto;
-  background: var(--bg);
 }
 .shell-login .content {
   width: 100%;
@@ -160,7 +159,8 @@ watch(
   /* Panel redondeado sobre fondo negro (Spotify) */
   margin: var(--space-2);
   border-radius: var(--radius);
-  background: var(--bg-elev);
+  background: var(--content-bg);
+  box-shadow: var(--shadow-card);
   --page-bg: var(--bg-elev);
   isolation: isolate;
 }

@@ -52,6 +52,25 @@
 
   --shadow-1: 0 4px 14px rgba(0, 0, 0, 0.35);
   --shadow-2: 0 20px 60px rgba(0, 0, 0, 0.4);
+
+  /* Relieve y color: fondos, tarjetas y brillos de cada tema */
+  --app-bg:
+    radial-gradient(60vw 50vh at 0% 0%, rgba(46, 160, 110, 0.16), transparent 70%),
+    radial-gradient(55vw 55vh at 100% 100%, rgba(74, 92, 200, 0.13), transparent 70%);
+  --content-bg:
+    radial-gradient(70% 50% at 100% 0%, rgba(80, 104, 210, 0.09), transparent 70%),
+    radial-gradient(60% 50% at 0% 100%, rgba(46, 160, 110, 0.07), transparent 70%),
+    var(--bg-elev);
+  --card: linear-gradient(160deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03));
+  --card-hover: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 6px 18px rgba(0, 0, 0, 0.24);
+  --shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 28px rgba(0, 0, 0, 0.38);
+  --shadow-cover: 0 10px 26px rgba(0, 0, 0, 0.38);
+  --grad-accent: linear-gradient(135deg, #8af0b4, #4fd08c 60%, #38bfa0);
+  --grad-accent-hover: linear-gradient(135deg, #a5f7c7, #66e0a0 60%, #4dd3b4);
+  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(79, 208, 140, 0.28);
+  --grad-active: linear-gradient(100deg, rgba(101, 223, 155, 0.2), rgba(101, 223, 155, 0.04));
+  --grad-title: linear-gradient(100deg, #ffffff 35%, #a9efc8);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -62,25 +81,45 @@
 }
 
 [data-theme='light'] {
-  --bg: #ffffff;
-  --bg-elev: #f7f7f9;
-  --surface: #f2f2f5;
-  --surface-2: #e8e8ed;
-  --surface-3: #dcdce3;
-  --text: #111114;
-  --text-muted: #5f5f6a;
-  --text-subtle: #8e8e98;
-  --accent: #1fb46e;
-  --accent-press: #189a5d;
+  --bg: #eff4f6;
+  --bg-elev: #ffffff;
+  --surface: #f3f6f9;
+  --surface-2: #e7edf2;
+  --surface-3: #d9e2e9;
+  --text: #101a1e;
+  --text-muted: #55636b;
+  --text-subtle: #7f8d95;
+  --accent: #0c8f54;
+  --accent-press: #0a7a47;
   --scrollbar-track: rgba(0, 0, 0, 0.035);
   --scrollbar-thumb: rgba(95, 95, 106, 0.38);
   --scrollbar-thumb-hover: rgba(31, 180, 110, 0.78);
-  --border: rgba(0, 0, 0, 0.07);
-  --border-strong: rgba(0, 0, 0, 0.14);
+  --border: rgba(22, 50, 70, 0.09);
+  --border-strong: rgba(22, 50, 70, 0.17);
   --glass: rgba(250, 250, 252, 0.78);
   --scrim: rgba(255, 255, 255, 0.55);
-  --shadow-1: 0 4px 14px rgba(0, 0, 0, 0.08);
-  --shadow-2: 0 16px 40px rgba(0, 0, 0, 0.16);
+  --shadow-1: 0 1px 2px rgba(22, 50, 70, 0.08), 0 6px 16px rgba(22, 50, 70, 0.12);
+  --shadow-2: 0 4px 10px rgba(22, 50, 70, 0.08), 0 20px 46px rgba(22, 50, 70, 0.2);
+
+  --app-bg:
+    radial-gradient(70vw 60vh at 0% 0%, #c9f3dc, transparent 70%),
+    radial-gradient(60vw 60vh at 100% 0%, #d9e3ff, transparent 70%),
+    radial-gradient(70vw 60vh at 100% 100%, #eadcff, transparent 70%),
+    radial-gradient(60vw 50vh at 0% 100%, #d2eefb, transparent 70%);
+  --content-bg:
+    radial-gradient(60% 45% at 100% 0%, rgba(176, 196, 255, 0.28), transparent 70%),
+    radial-gradient(60% 50% at 0% 100%, rgba(160, 235, 196, 0.22), transparent 70%),
+    var(--bg-elev);
+  --card: linear-gradient(160deg, #ffffff, #f4f8fb);
+  --card-hover: linear-gradient(160deg, #ffffff, #e6f7ee);
+  --shadow-card: 0 1px 2px rgba(22, 50, 70, 0.07), 0 6px 18px rgba(22, 50, 70, 0.1);
+  --shadow-hover: 0 2px 4px rgba(22, 50, 70, 0.08), 0 14px 30px rgba(22, 50, 70, 0.18);
+  --shadow-cover: 0 2px 5px rgba(22, 50, 70, 0.14), 0 12px 26px rgba(22, 50, 70, 0.22);
+  --grad-accent: linear-gradient(135deg, #4fe39a, #22c47a 60%, #1cb596);
+  --grad-accent-hover: linear-gradient(135deg, #6aecac, #33d189 60%, #2ac4a5);
+  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 8px 20px rgba(28, 181, 120, 0.36);
+  --grad-active: linear-gradient(100deg, rgba(34, 196, 122, 0.24), rgba(70, 130, 240, 0.08));
+  --grad-title: linear-gradient(100deg, #101a1e 35%, #0c8f54);
 }
 
 /* Mapear los tokens a utilidades de Tailwind (bg-bg, text-muted, etc.) */
@@ -149,6 +188,15 @@ body {
   overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
 }
+/* Fondo de color fijo detrás de todo (capa propia: no se repinta al desplazar) */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--app-bg);
+  pointer-events: none;
+}
 
 button {
   font-family: inherit;
@@ -192,6 +240,17 @@ img {
   line-height: 1.1;
   font-weight: 800;
   letter-spacing: -0.025em;
+}
+/* Títulos con degradado */
+.large-title,
+.head h1 {
+  width: fit-content;
+  max-width: 100%;
+  padding-bottom: 0.1em;
+  background: var(--grad-title);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .subtitle {
   margin: var(--space-1) 0 0;
@@ -247,8 +306,9 @@ img {
      reordenadas por oyentes) y el navegador "re-engancha" al elemento anterior,
      desplazando la vista sola. */
   scrollbar-width: none;
-  margin: 0 calc(-1 * var(--space-4));
-  padding: 0 var(--space-4) var(--space-2);
+  /* Relleno inferior para que el scroll no recorte la sombra de las tarjetas */
+  margin: 0 calc(-1 * var(--space-4)) -18px;
+  padding: 0 var(--space-4) 26px;
 }
 .hscroll::-webkit-scrollbar {
   display: none;
@@ -264,8 +324,9 @@ img {
   gap: var(--space-2);
   overflow-x: auto;
   scrollbar-width: none;
-  margin: 0 calc(-1 * var(--space-4));
-  padding: 0 var(--space-4);
+  /* El relleno vertical evita que el scroll recorte la sombra */
+  margin: 0 calc(-1 * var(--space-4)) -14px;
+  padding: 2px var(--space-4) 16px;
 }
 .chips::-webkit-scrollbar {
   display: none;
@@ -276,7 +337,8 @@ img {
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
@@ -287,15 +349,16 @@ img {
   transition: background 0.15s, color 0.15s, transform 0.15s;
 }
 .chip:hover {
-  background: var(--surface-3);
+  background: var(--card-hover);
   border-color: var(--border-strong);
 }
 .chip:active {
   transform: scale(0.96);
 }
 .chip.on {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--grad-accent);
+  box-shadow: var(--shadow-accent);
+  color: var(--accent-ink);
   border-color: transparent;
 }
 
@@ -322,12 +385,13 @@ img {
   transform: scale(0.96);
 }
 .btn--accent {
-  background: var(--accent);
+  background: var(--grad-accent) border-box;
+  box-shadow: var(--shadow-accent);
   border-color: transparent;
   color: var(--accent-ink);
 }
 .btn--accent:hover {
-  background: var(--accent-press);
+  background: var(--grad-accent-hover) border-box;
   border-color: transparent;
 }
 .btn--danger {
@@ -376,14 +440,14 @@ img {
   height: 48px;
   border-radius: 50%;
   border: 0;
-  background: var(--accent);
+  background: var(--grad-accent);
   color: var(--accent-ink);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-accent);
   transition: transform 0.18s var(--ease-spring), background 0.15s;
 }
 .play-fab:hover {
   transform: scale(1.06);
-  background: var(--accent-press);
+  background: var(--grad-accent-hover);
 }
 .play-fab:active {
   transform: scale(0.94);
@@ -505,7 +569,7 @@ img {
   height: 46px;
   padding: 0 var(--space-3);
   background: var(--surface-2);
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--text-muted);
   transition: border-color 0.15s, background 0.15s;
@@ -513,6 +577,10 @@ img {
 .field:focus-within {
   border-color: var(--border-strong);
   background: var(--surface-3);
+}
+[data-theme='light'] .field:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: #fff;
 }
 .field input {
   flex: 1;
@@ -605,12 +673,13 @@ img.lb.wide {
   }
   .hscroll {
     gap: var(--space-4);
-    margin: 0 calc(-1 * var(--gutter, var(--space-8)));
-    padding: 0 var(--gutter, var(--space-8)) var(--space-2);
+    margin: 0 calc(-1 * var(--gutter, var(--space-8))) -18px;
+    padding: 0 var(--gutter, var(--space-8)) 26px;
   }
   .chips {
     margin: 0;
     padding: 0;
+    overflow: visible;
     flex-wrap: wrap;
   }
 }

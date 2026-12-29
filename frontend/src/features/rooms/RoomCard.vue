@@ -77,7 +77,7 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  box-shadow: 0 9px 25px rgba(0,0,0,.16);
+  box-shadow: var(--shadow-cover);
 }
 .mine .cover {
   box-shadow:
@@ -182,6 +182,7 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   height: calc(var(--w) + 44px);
   border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius);
+  background: var(--grad-active);
   color: var(--text-muted);
   transition:
     border-color 0.15s,

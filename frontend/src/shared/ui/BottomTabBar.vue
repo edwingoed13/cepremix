@@ -47,8 +47,9 @@ const tabs = [
   padding-top: 7px;
   padding-bottom: env(safe-area-inset-bottom);
   /* Vidrio esmerilado (Apple Music) sobre un desvanecido (Spotify) */
-  background: linear-gradient(color-mix(in srgb, var(--bg) 94%, transparent), var(--bg) 40%);
+  background: color-mix(in srgb, var(--bg-elev) 95%, transparent);
   border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 22px rgba(10, 30, 45, 0.09);
   backdrop-filter: blur(20px) saturate(1.6);
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
 }
@@ -87,7 +88,7 @@ const tabs = [
 }
 .tab--active .ic {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  background: var(--grad-active);
 }
 .tab--active .label { color: var(--text); }
 .tab:active {

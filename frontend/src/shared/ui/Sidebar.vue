@@ -126,11 +126,11 @@ async function newPlaylist(): Promise<void> {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) 0 var(--space-3) var(--space-3);
-  background: var(--bg);
 }
 .panel {
-  background: var(--bg-elev);
+  background: var(--content-bg);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
   border-radius: 18px;
   padding: var(--space-3);
 }
@@ -171,7 +171,8 @@ async function newPlaylist(): Promise<void> {
 }
 .link--active {
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  background: var(--grad-active);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .link--active svg { color: var(--accent); }
 .lib {
@@ -209,7 +210,7 @@ async function newPlaylist(): Promise<void> {
   background: var(--surface-2);
 }
 .item--active {
-  background: var(--surface-3);
+  background: var(--grad-active);
 }
 .meta {
   display: flex;
@@ -241,7 +242,7 @@ async function newPlaylist(): Promise<void> {
   padding: var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--grad-active);
   color: var(--text);
   text-align: left;
   font-size: 14px;

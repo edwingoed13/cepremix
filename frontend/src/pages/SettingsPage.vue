@@ -269,15 +269,17 @@ async function logout(): Promise<void> {
   gap: 2px;
   padding: var(--space-4);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
   color: var(--text-muted);
   text-decoration: none;
   font-size: 12px;
   transition: background 0.15s;
 }
 .stat:hover {
-  background: var(--surface-2);
+  background: var(--card-hover);
+  box-shadow: var(--shadow-hover);
 }
 .stat strong {
   margin-top: 6px;
@@ -296,8 +298,9 @@ async function logout(): Promise<void> {
   list-style: none;
   margin: 0;
   padding: 0;
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
@@ -322,7 +325,7 @@ async function logout(): Promise<void> {
   width: 32px;
   height: 32px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
   color: var(--accent);
   flex-shrink: 0;
 }

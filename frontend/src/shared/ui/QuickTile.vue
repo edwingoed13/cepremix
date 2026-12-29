@@ -45,13 +45,15 @@ function onClick(): void {
   border: 0;
   border-radius: var(--radius-sm);
   overflow: hidden;
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
   color: var(--text);
   text-align: left;
-  transition: background 0.15s;
+  transition: box-shadow 0.2s, transform 0.2s;
 }
 .tile:hover {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--card-hover);
+  box-shadow: var(--shadow-hover);
 }
 .tile:active {
   transform: scale(0.98);
@@ -61,7 +63,7 @@ function onClick(): void {
   height: 56px;
   flex-shrink: 0;
   object-fit: cover;
-  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 3px 0 10px rgba(0, 0, 0, 0.18);
 }
 .title {
   flex: 1;
@@ -74,6 +76,9 @@ function onClick(): void {
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.current {
+  background: var(--grad-active), var(--card);
 }
 .current .title {
   color: var(--accent);
@@ -88,6 +93,9 @@ function onClick(): void {
   box-shadow: var(--shadow-1);
 }
 @media (hover: hover) {
+  .tile:hover {
+    transform: translateY(-2px);
+  }
   .tile:hover .fab {
     display: grid;
   }

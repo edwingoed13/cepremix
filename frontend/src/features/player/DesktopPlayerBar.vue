@@ -179,8 +179,12 @@ function toggleFav(): void {
   gap: var(--space-4);
   height: 82px;
   padding: 0 var(--space-4);
-  background: var(--bg);
+  /* Un toque del color de la carátula que suena, desde la izquierda */
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--ambient) 26%, transparent), transparent 45%),
+    var(--bg-elev);
   border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 26px rgba(10, 30, 45, 0.1);
 }
 .now {
   display: flex;
@@ -279,7 +283,8 @@ function toggleFav(): void {
   width: 100px;
 }
 .play {
-  background: var(--accent);
+  background: var(--grad-accent);
+  box-shadow: var(--shadow-accent);
   color: var(--accent-ink);
   border: 0;
   width: 34px;

@@ -393,7 +393,19 @@ async function unlock(): Promise<void> {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.38), var(--bg));
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.38), var(--page-bg));
+}
+/* En claro la cabecera sigue oscura: su texto y sus botones son blancos */
+[data-theme='light'] .hero {
+  background: #10201c;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  box-shadow: var(--shadow-2);
+}
+[data-theme='light'] .hero-scrim {
+  background: linear-gradient(to bottom, rgba(6, 18, 16, 0.42), rgba(6, 18, 16, 0.72));
+}
+.hero-top .icon-btn {
+  color: #fff;
 }
 .hero-inner {
   padding: calc(env(safe-area-inset-top) + var(--space-3)) var(--space-4) var(--space-5);
@@ -499,6 +511,9 @@ async function unlock(): Promise<void> {
 .body {
   padding-top: var(--space-2);
 }
+[data-theme='light'] .body {
+  padding-top: var(--space-5);
+}
 .body > section {
   margin-top: var(--space-6);
 }
@@ -519,8 +534,9 @@ async function unlock(): Promise<void> {
   gap: var(--space-4);
   margin-top: 0 !important;
   padding: var(--space-3);
-  background: color-mix(in srgb, var(--ambient) 14%, var(--surface));
+  background: linear-gradient(110deg, color-mix(in srgb, var(--ambient) 24%, var(--bg-elev)), color-mix(in srgb, var(--ambient) 7%, var(--bg-elev)));
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
   border-radius: var(--radius-lg);
 }
 .now .art {

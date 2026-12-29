@@ -56,7 +56,7 @@ const room = useRoomStore()
   height: var(--mini-h);
   padding: 0 var(--space-2) 0 var(--space-2);
   /* Cápsula de vidrio teñida con el color de la carátula */
-  background: color-mix(in srgb, var(--ambient) 34%, var(--bg-elev));
+  background: linear-gradient(100deg, color-mix(in srgb, var(--ambient) 42%, var(--bg-elev)), color-mix(in srgb, var(--ambient) 18%, var(--bg-elev)));
   border: 1px solid var(--border-strong);
   border-radius: 16px;
   box-shadow: var(--shadow-2);

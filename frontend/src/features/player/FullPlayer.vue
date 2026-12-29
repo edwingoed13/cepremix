@@ -310,6 +310,8 @@ function onTouchEnd(): void {
   color: #fff;
   --text: #fff;
   --text-muted: rgba(255, 255, 255, 0.66);
+  --accent: #65df9b; /* fondo siempre oscuro: verde claro también en tema claro */
+  --accent-press: #83e9ad;
   transition: transform 0.25s ease;
 }
 .full.grabbing {
@@ -518,7 +520,7 @@ function onTouchEnd(): void {
   height: 56px;
 }
 .play {
-  background: var(--accent);
+  background: var(--grad-accent);
   color: var(--accent-ink);
   border: 0;
   width: 68px;

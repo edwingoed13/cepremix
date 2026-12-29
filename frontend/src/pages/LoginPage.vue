@@ -707,4 +707,8 @@ function submitGoogle(credential: string): void {
     margin-top: 18px;
   }
 }
+[data-theme='light'] .switch .chip.on {
+  background: #fff;
+  box-shadow: var(--shadow-1);
+}
 </style>

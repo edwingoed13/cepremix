@@ -165,6 +165,16 @@ async function removePlaylist(): Promise<void> {
   );
   transition: background 0.6s ease;
 }
+/* En claro la cabecera no se desvanece a blanco: el título es blanco */
+[data-theme='light'] .hero {
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--tint) 62%, #16282c),
+    color-mix(in srgb, var(--tint) 26%, #101d20)
+  );
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  box-shadow: var(--shadow-2);
+}
 .hero-inner {
   padding: calc(env(safe-area-inset-top) + var(--space-3)) var(--space-4) var(--space-6);
 }
@@ -181,6 +191,7 @@ async function removePlaylist(): Promise<void> {
   text-align: center;
 }
 .cover {
+  flex-shrink: 0;
   width: min(56vw, 220px) !important;
   height: min(56vw, 220px) !important;
   border-radius: var(--radius) !important;
