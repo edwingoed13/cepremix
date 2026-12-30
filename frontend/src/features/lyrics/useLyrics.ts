@@ -11,7 +11,7 @@ const CACHE = 'cepremix-lyrics'
 const MAX_SAVED = 400
 const POLL_MS = 6000
 const NEXT_MS = 15000 // para entonces el servidor ya suele tener su audio
-const MAX_POLLS = 60 // unos 6 minutos: si no llega, se queda como está
+const MAX_POLLS = 40 // unos 4 minutos: si no llega, se deja de decir que está en camino
 const cacheKey = (id: string): string => `/letras/${id}`
 
 /** Las sincronizadas se quedan en el dispositivo: no se vuelven a pedir y sirven sin conexión. */
@@ -28,11 +28,22 @@ async function save(id: string, lyrics: Lyrics): Promise<void> {
   await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_SAVED)).map((key) => cache.delete(key)))
 }
 
-async function load(track: Track, duration: number): Promise<Lyrics> {
+const polls = new Map<string, number>()
+
+async function load(track: Track, duration: number, soon = false): Promise<Lyrics> {
   const local = await saved(track.id).catch(() => null)
   if (local) return local
   const query = new URLSearchParams({ title: track.title, artist: track.artist, duration: String(duration), video: track.id })
+  if (soon) query.set('soon', '1')
   const lyrics = await apiFetch<Lyrics>(`/api/lyrics?${query}`)
+  if (lyrics.aligning && !soon) {
+    const count = (polls.get(track.id) ?? 0) + 1
+    polls.set(track.id, count)
+    if (count > MAX_POLLS) {
+      polls.delete(track.id)
+      return { ...lyrics, aligning: false }
+    }
+  }
   if (lyrics.kind === 'synced' && !lyrics.aligning) void save(track.id, lyrics).catch(() => {})
   return lyrics
 }
@@ -54,7 +65,7 @@ export function useLyrics() {
     staleTime: Infinity,
     retry: 1,
     refetchInterval: (query) =>
-      query.state.data?.aligning && query.state.dataUpdateCount < MAX_POLLS ? POLL_MS : false,
+      query.state.data?.aligning ? POLL_MS : false,
     networkMode: 'always', // sin red todavía puede estar guardada
   })
   // Pedir ya la de la siguiente: si hay que ponerle tiempos, estarán listos cuando suene
@@ -62,7 +73,7 @@ export function useLyrics() {
   watch(() => next.value?.id, () => {
     const track = next.value
     if (track && track.durationSec > 0 && !player.isRemote && !isLocalTrack(track.id) && navigator.onLine)
-      window.setTimeout(() => void load(track, Math.round(track.durationSec)).catch(() => {}), NEXT_MS)
+      window.setTimeout(() => void load(track, Math.round(track.durationSec), true).catch(() => {}), NEXT_MS)
   }, { immediate: true })
   const lyrics = computed<Lyrics | null>(() => {
     if (!ready.value || !data.value?.lines.length) return null

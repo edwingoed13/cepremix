@@ -70,7 +70,7 @@ class Clip(unittest.TestCase):
 class Route(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         canvas._failed.clear()
-        for p in (patch.object(canvas, "DIR", tempfile.mkdtemp()), patch.object(canvas, "_one", None), patch.object(canvas, "ENABLED", True)):
+        for p in (patch.object(canvas, "DIR", tempfile.mkdtemp()), patch.object(canvas, "_turns", canvas.Turns()), patch.object(canvas, "ENABLED", True)):
             p.start()
             self.addCleanup(p.stop)
 

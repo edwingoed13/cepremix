@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 import accounts
 import align
 import store
+from turns import Turns
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
 
@@ -43,9 +44,10 @@ _NOISE = r"official|oficial|video|audio|lyrics?|letra|visualizer|hd|hq|4k|remast
 _UNKNOWN = {"", "unknown", "youtube", "desconocido", "various artists"}
 _running: Dict[str, "asyncio.Task[Dict[str, Any]]"] = {}
 _slots = asyncio.Semaphore(4)
-_listening = asyncio.Semaphore(1)  # escuchar ocupa la CPU: de una en una
+_turns = Turns()  # escuchar ocupa la CPU: de una en una, primero la que suena
 _aligning: Dict[str, "asyncio.Task[None]"] = {}
 _align_paused_until = 0.0
+PAUSE = 600  # tras un fallo del servidor (sin memoria, sin modelo...)
 # main.py la cambia por la búsqueda en su caché de audio
 audio_file: Callable[[str], Optional[str]] = lambda video: None
 
@@ -211,20 +213,27 @@ def _fresh(saved: Dict[str, Any]) -> bool:
 # ---- Tiempos escuchando el audio ----
 async def _align(key: str, path: str, lines: List[Dict[str, Any]], duration: float) -> None:
     global _align_paused_until
-    async with _listening:
+    await _turns.wait(key)
+    try:
         if time.time() < _align_paused_until:
             return
         try:
             times = await asyncio.to_thread(align.run, path, [line["text"] for line in lines])
         except Exception as e:  # sin modelo, sin memoria... no es culpa de la canción: no se guarda
-            _align_paused_until = time.time() + 3600
-            print(f"[LETRAS] No se pudo escuchar el audio, se reintentará en 1 h: {e}")
+            _align_paused_until = time.time() + PAUSE
+            print(f"[LETRAS] No se pudo escuchar el audio, se reintentará en 10 min: {e}")
             return
-    synced = [{"t": t, "text": line["text"]} for t, line in zip(times, lines)] if times else []
-    store.save_lyrics(key, [{"duration": duration, "synced": synced}] if synced else [])
+        synced = [{"t": t, "text": line["text"]} for t, line in zip(times, lines)] if times else []
+        store.save_lyrics(key, [{"duration": duration, "synced": synced}] if synced else [])
+    finally:
+        _turns.done(key)
 
 
-def _listen(video: str, key: str, result: Dict[str, Any], duration: float) -> Dict[str, Any]:
+def listening() -> bool:
+    return _turns.busy()
+
+
+def _listen(video: str, key: str, result: Dict[str, Any], duration: float, soon: bool = False) -> Dict[str, Any]:
     """Mejora `result` con los tiempos de este video, o los pone en marcha si aún no existen."""
     if not re.fullmatch(r"[\w-]{11}", video) or not 0 < duration <= MAX_ALIGN_SECONDS:
         return result
@@ -241,10 +250,12 @@ def _listen(video: str, key: str, result: Dict[str, Any], duration: float) -> Di
     if path and lines and key not in _aligning and len(_aligning) < MAX_ALIGN_QUEUE:
         task = _aligning[key] = asyncio.create_task(_align(key, path, lines, duration))
         task.add_done_callback(lambda _t: _aligning.pop(key, None))
+    if key in _aligning:
+        _turns.ask(key, now=not soon)
     return {**result, "aligning": True}
 
 
-async def find(title: str, artist: str, duration: float, video: str = "") -> Dict[str, Any]:
+async def find(title: str, artist: str, duration: float, video: str = "", soon: bool = False) -> Dict[str, Any]:
     title, artist = clean(title, artist)
     if not title or not artist:
         return choose([], 0)
@@ -264,7 +275,7 @@ async def find(title: str, artist: str, duration: float, video: str = "") -> Dic
     result = choose(saved["versions"], duration)
     if result["kind"] != "plain":
         return result
-    return _listen(video, key, choose(saved["versions"], duration, NEAR_TOLERANCE), duration)
+    return _listen(video, key, choose(saved["versions"], duration, NEAR_TOLERANCE), duration, soon)
 
 
 @router.get("/lyrics")
@@ -274,11 +285,12 @@ async def get_lyrics(
     artist: str = Query("", max_length=200),
     duration: float = Query(0, ge=0, le=86400),
     video: str = Query("", max_length=20),
+    soon: bool = False,  # es para la canción siguiente: sin prisa
 ):
     if not accounts.current_user(request):
         return JSONResponse({"error": "Inicia sesión para continuar"}, status_code=401)
     try:
-        return await find(title, artist, duration, video)
+        return await find(title, artist, duration, video, soon)
     except (httpx.HTTPError, ValueError) as e:
         print(f"[LETRAS] No se pudo buscar: {type(e).__name__}")
         return JSONResponse({"error": "No se pudo buscar la letra"}, status_code=503)

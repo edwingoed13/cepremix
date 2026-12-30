@@ -4,9 +4,10 @@ import type { Track } from '@/entities/track'
 import type { PlayerStatus, PlaybackEngine } from './PlaybackEngine'
 import { YouTubeEngine } from './YouTubeEngine'
 import { HtmlAudioEngine } from './HtmlAudioEngine'
-import { isLocalTrack, storedIds } from '@/features/offline/local-audio'
+import { deleteLocalAudio, isLocalTrack, storedIds } from '@/features/offline/local-audio'
 import { useUiStore } from '@/shared/lib/ui.store'
 import { spectrumWanted } from './spectrum'
+import { realDuration } from './duration'
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
@@ -27,6 +28,9 @@ export interface RemoteController {
 /** Cuánto esperamos a saber si el servidor ya tiene la canción en disco antes de arrancar
  *  con el iframe. Con cache responde en ~20-50 ms en la red local. */
 const QUICK_MS = 200
+const TICK_MS = 2000
+const SILENCE_MS = 10000
+const CUT_SEC = 10
 const sleep = (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms))
 
 function shuffled<T>(list: T[]): T[] {
@@ -87,6 +91,7 @@ export const usePlayerStore = defineStore('player', () => {
   let audioFailures = 0
   /** Incrementa con cada carga: invalida handoffs/promesas de canciones anteriores. */
   let loadSeq = 0
+  let finished = -1
 
   function wire(e: PlaybackEngine): void {
     e.on('status', (s) => {
@@ -102,11 +107,23 @@ export const usePlayerStore = defineStore('player', () => {
     })
     e.on('time', ({ current: c, duration: d }) => {
       if (engine !== e) return
-      position.value = c
-      if (d) duration.value = d
+      const real = realDuration(d, current.value?.durationSec ?? 0)
+      position.value = real ? Math.min(c, real) : c
+      if (real) duration.value = real
+      // El teléfono cree que dura el doble: al llegar al final de verdad, a la siguiente
+      if (real < d && c >= real) {
+        if (finished !== loadSeq) {
+          finished = loadSeq
+          e.pause()
+          onEnded()
+        }
+      } else if (finished === loadSeq && c < real - 1) finished = -1 // repetir la misma
     })
     e.on('ended', () => {
-      if (engine === e) onEnded()
+      if (engine !== e) return
+      // Terminó mucho antes de lo que dura: llegó cortada
+      if (position.value < (current.value?.durationSec ?? 0) - CUT_SEC && recoverAudio()) return
+      onEnded()
     })
     // Ignorar errores de un motor que no es el activo (p. ej. el <audio> preparándose).
     e.on('error', () => {
@@ -127,9 +144,43 @@ export const usePlayerStore = defineStore('player', () => {
     if (audioFailures >= 3) audioAvailable = false // el servidor no puede: solo iframe
   }
 
+  /**
+   * El audio se cortó a mitad de canción: volver a cargarlo y seguir en el mismo segundo.
+   * Hasta 2 veces por canción; false = no se puede, que decida quien llama.
+   */
+  let recoveries = 0
+  function recoverAudio(): boolean {
+    const id = current.value?.id
+    const at = position.value
+    if (!id || engine !== audioEng || !audioEng || at < 1 || recoveries >= 2 || !navigator.onLine || isLocalTrack(id)) return false
+    recoveries += 1
+    const audio = audioEng
+    const seq = ++loadSeq
+    status.value = 'buffering'
+    // Si la copia del teléfono está incompleta, se borra y se pide de nuevo al servidor
+    void (storedIds.has(id) ? deleteLocalAudio(id).catch(() => storedIds.delete(id)) : Promise.resolve()).then(() => {
+      if (seq === loadSeq) startOn(audio, id, at, seq)
+    })
+    return true
+  }
+
+  /** Mudo sin avisar: debería sonar, pero el segundo no avanza. */
+  let stuckAt = -1
+  let stuckTicks = 0
+  function watchSilence(): void {
+    const at = position.value
+    const expected = engine === audioEng && wantPlaying.value && (status.value === 'playing' || status.value === 'buffering')
+    stuckTicks = expected && at >= 1 && at === stuckAt ? stuckTicks + 1 : 0
+    stuckAt = at
+    if (stuckTicks * TICK_MS < SILENCE_MS) return
+    stuckTicks = 0
+    handleEngineError()
+  }
+
   // El <audio> falló sonando (p. ej. la URL de YouTube caducó): seguir en el iframe en el
   // mismo segundo. Si falla repetidamente, se deja de intentar <audio> en esta sesión.
   function handleEngineError(): void {
+    if (recoverAudio()) return
     const id = current.value?.id ?? ''
     if (engine === audioEng && ytEng && navigator.onLine && !isLocalTrack(id) && !storedIds.has(id)) {
       noteAudioFailure()
@@ -155,6 +206,7 @@ export const usePlayerStore = defineStore('player', () => {
   /** Arranca una canción en `at` segundos con el mejor motor disponible. */
   function startTrack(id: string, at: number): void {
     const seq = ++loadSeq
+    recoveries = 0
     if (!audioEng || !ytEng) return
     engine?.pause() // que no siga sonando la anterior mientras decidimos
     if (isLocalTrack(id) || storedIds.has(id)) {
@@ -242,6 +294,7 @@ export const usePlayerStore = defineStore('player', () => {
     ytEng.setVolume(volume.value)
     use(audioEng)
     setupMediaSession()
+    window.setInterval(watchSilence, TICK_MS)
 
     // Al volver a la pestaña, reanudar si quedó pausado.
     document.addEventListener('visibilitychange', () => {

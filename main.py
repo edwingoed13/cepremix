@@ -28,7 +28,16 @@ STREAMING_MODE = os.getenv("STREAMING_MODE", "direct")
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "")
 # Orígenes permitidos para CORS: "*" (cualquiera) o lista separada por comas.
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*")
-MEDIA_DIR = "media"
+
+def _media_dir() -> str:
+    """En Docker la base está en una carpeta que sobrevive a las actualizaciones: ahí van también la
+    música, los videos y el modelo de voz, para no volver a bajarlos con cada versión nueva."""
+    data = os.path.dirname(os.getenv("CEPREMIX_DB", ""))
+    kept = any(os.path.ismount(p) for p in ("media", os.path.join("media", "audio")))  # ya tiene su volumen
+    return os.getenv("MEDIA_DIR") or (os.path.join(data, "media") if data and not kept else "media")
+
+MEDIA_DIR = _media_dir()
+os.environ.setdefault("LYRICS_MODEL_DIR", os.path.abspath(os.path.join(MEDIA_DIR, "models")))  # la lee align.py
 DIST_DIR = "frontend/dist"  # build del front nuevo (Vue); si no existe, se sirve el monolito index.html
 ROOM_SESSION_TTL = 24 * 3600
 ROOM_WS_SEND_TIMEOUT = 3
@@ -1336,6 +1345,8 @@ def _cached_audio_file(video_id: str) -> Optional[str]:
     return None
 
 canvas.cookies_file = _ytdlp_cookies
+canvas.DIR = os.path.join(MEDIA_DIR, "canvas")
+canvas.hold = lyrics.listening  # la letra va antes que el video de fondo
 canvas.ENABLED = canvas.ENABLED and AUDIO_PROXY_ENABLED  # donde YouTube bloquea el audio, también el video
 lyrics.audio_file = _cached_audio_file  # para poner tiempos a las letras escuchando la canción
 
@@ -1360,6 +1371,29 @@ def _evict_audio_cache() -> None:
     except Exception as e:
         print(f"[AUDIO-CACHE] error al limpiar: {e}")
 
+def _plain_m4a(path: str) -> None:
+    """YouTube da el m4a en fragmentos y Safari/iPhone suma la duración dos veces: una canción de 3:30
+    sale de 7:00, con la segunda mitad muda. Se reescribe como archivo normal, sin recodificar."""
+    try:
+        import av
+    except ImportError:  # sin PyAV: la app también corrige la duración
+        return
+    plain = path + ".plain.part"
+    try:
+        with av.open(path) as source, av.open(plain, "w", format="mp4", options={"movflags": "+faststart"}) as target:
+            audio = source.streams.audio[0]
+            copy = target.add_stream_from_template(audio)
+            for packet in source.demux(audio):
+                if packet.dts is not None:
+                    packet.stream = copy
+                    target.mux(packet)
+        os.replace(plain, path)
+    except Exception as e:
+        print(f"[AUDIO-CACHE] sin convertir {os.path.basename(path)}: {e}")
+    finally:
+        if os.path.exists(plain):
+            os.remove(plain)
+
 async def _download_audio_to_cache(video_id: str) -> None:
     import httpx
     async with _download_sem:
@@ -1370,7 +1404,7 @@ async def _download_audio_to_cache(video_id: str) -> None:
         final = os.path.join(AUDIO_CACHE_DIR, f"{video_id}.{ext}")
         tmp = final + ".part"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0), follow_redirects=True) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0), follow_redirects=True) as client:
                 start, total = 0, None
                 with open(tmp, "wb") as f:
                     while total is None or start < total:
@@ -1379,8 +1413,8 @@ async def _download_audio_to_cache(video_id: str) -> None:
                         r.raise_for_status()
                         if "vnd.yt-ump" in r.headers.get("content-type", ""):
                             raise Exception("stream SABR/UMP no reproducible")
-                        if not r.content:
-                            break
+                        if not r.content:  # nunca guardar una canción a medias
+                            raise Exception(f"YouTube cortó la descarga en {start} de {total}")
                         cr = r.headers.get("content-range", "")  # "bytes 0-1048575/2804967"
                         total = int(cr.rsplit("/", 1)[1]) if "/" in cr and not cr.endswith("*") else start + len(r.content)
                         if total > AUDIO_CACHE_MAX_FILE_BYTES:
@@ -1389,6 +1423,8 @@ async def _download_audio_to_cache(video_id: str) -> None:
                             return
                         f.write(r.content)
                         start += len(r.content)
+            if ext == "m4a":
+                await asyncio.to_thread(_plain_m4a, tmp)
             os.replace(tmp, final)
             print(f"[AUDIO-CACHE] {video_id} guardado ({start // 1024} KB)")
             _evict_audio_cache()
@@ -1410,6 +1446,14 @@ def _ensure_audio_download(video_id: str) -> None:
         finally:
             _downloads.pop(video_id, None)
     _downloads[video_id] = asyncio.create_task(run())
+
+async def _wait_audio_download(video_id: str) -> bool:
+    """Unos 2 s más, pero siempre se sirve el mismo archivo: el de YouTube y el guardado no son iguales."""
+    _ensure_audio_download(video_id)
+    task = _downloads.get(video_id)
+    if task:
+        await asyncio.wait({task}, timeout=30)
+    return _cached_audio_file(video_id) is not None
 
 def _serve_cached_audio(request: Request, path: str):
     """Sirve un archivo de la cache con soporte de Range (Starlette 0.35 no lo trae)."""
@@ -1449,8 +1493,7 @@ async def audio_prefetch(video_id: str):
         await _get_audio_source(video_id)
     except Exception as e:
         return JSONResponse({"ok": False, "reason": str(e)[:200]}, status_code=502)
-    _ensure_audio_download(video_id)
-    return {"ok": True, "cached": False}
+    return {"ok": True, "cached": await _wait_audio_download(video_id)}
 
 # Pedimos a googlevideo trozos acotados (como hace yt-dlp, http_chunk_size=10 MB) en vez
 # del rango abierto "bytes=0-" que manda <audio>: la respuesta 206 trae Content-Range con
@@ -1483,13 +1526,14 @@ async def audio_proxy(request: Request, video_id: str):
         src = await _get_audio_source(video_id)
     except Exception as e:
         return JSONResponse({"error": f"No se pudo extraer el audio: {e}"}, status_code=502)
-    # Mientras la servimos desde YouTube, guardarla en disco para la próxima vez
-    _ensure_audio_download(video_id)
+    # Guardarla y servirla del disco. Directo de YouTube, solo lo que no se guarda (mixes de horas) o falló
+    if await _wait_audio_download(video_id):
+        return _serve_cached_audio(request, _cached_audio_file(video_id))
 
     fwd = dict(src["headers"])  # incluye el User-Agent del cliente android
     fwd["Range"] = _bounded_range(request.headers.get("range"))
 
-    client = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0), follow_redirects=True)
+    client = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0), follow_redirects=True)
     try:
         req = client.build_request("GET", src["stream_url"], headers=fwd)
         upstream = await client.send(req, stream=True)
@@ -1517,10 +1561,31 @@ async def audio_proxy(request: Request, video_id: str):
         out_headers["Content-Range"] = upstream.headers["content-range"]
     ctype = upstream.headers.get("content-type", src.get("content_type", "audio/mp4"))
 
+    span = re.match(r"bytes (\d+)-(\d+)/", upstream.headers.get("content-range", ""))
+
     async def body():
+        """Si YouTube corta a mitad, sigue desde el mismo byte."""
+        nonlocal upstream
+        position, last = (int(span[1]), int(span[2])) if span else (0, None)
         try:
-            async for chunk in upstream.aiter_bytes(65536):
-                yield chunk
+            for attempt in range(4):
+                try:
+                    if attempt:
+                        await upstream.aclose()
+                        await asyncio.sleep(attempt)
+                        retry = client.build_request("GET", src["stream_url"], headers={**src["headers"], "Range": f"bytes={position}-{last}"})
+                        upstream = await client.send(retry, stream=True)
+                        upstream.raise_for_status()
+                    async for chunk in upstream.aiter_raw(65536):
+                        position += len(chunk)
+                        yield chunk
+                    if last is None or position > last:
+                        return
+                    raise httpx.ReadError("respuesta incompleta")
+                except httpx.HTTPError as e:
+                    print(f"[AUDIO] {video_id} cortado en {position}: {type(e).__name__}")
+                    if last is None or attempt == 3:
+                        raise
         finally:
             await upstream.aclose()
             await client.aclose()

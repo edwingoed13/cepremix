@@ -36,12 +36,12 @@ fi
 
 if [[ "$WHAT" == all || "$WHAT" == back ]]; then
   echo "== Backend"
-  for f in main.py music.py accounts.py mailer.py store.py lyrics.py align.py requirements.txt; do
+  for f in main.py music.py accounts.py mailer.py store.py lyrics.py align.py canvas.py turns.py requirements.txt; do
     $A push "$ROOT/$f" "/data/local/tmp/$f" >/dev/null
     $A shell chmod 644 "/data/local/tmp/$f"
   done
-  tx 'cd /data/local/tmp && cp main.py music.py accounts.py mailer.py store.py lyrics.py align.py requirements.txt ~/apps/cepremix/ && echo "backend copiado"'
-  $A shell 'rm -f /data/local/tmp/main.py /data/local/tmp/music.py /data/local/tmp/accounts.py /data/local/tmp/mailer.py /data/local/tmp/store.py /data/local/tmp/lyrics.py /data/local/tmp/align.py /data/local/tmp/requirements.txt'
+  tx 'cd /data/local/tmp && cp main.py music.py accounts.py mailer.py store.py lyrics.py align.py canvas.py turns.py requirements.txt ~/apps/cepremix/ && echo "backend copiado"'
+  $A shell 'rm -f /data/local/tmp/main.py /data/local/tmp/music.py /data/local/tmp/accounts.py /data/local/tmp/mailer.py /data/local/tmp/store.py /data/local/tmp/lyrics.py /data/local/tmp/align.py /data/local/tmp/canvas.py /data/local/tmp/turns.py /data/local/tmp/requirements.txt'
   # Desde run-as no siempre se puede matar el proceso viejo: se detiene como root
   $A shell 'for p in $(pgrep -f "bin/python main.py"); do kill $p; done; true' || true
   tx '~/apps/start.sh; for i in $(seq 1 60); do curl -s -m2 -o /dev/null 127.0.0.1:8000/health && { echo "backend arriba"; exit 0; }; sleep 1; done; echo "backend NO responde: revisa ~/apps/logs/cepremix.log"'

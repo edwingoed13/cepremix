@@ -20,7 +20,7 @@ from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
 MODEL = os.getenv("LYRICS_MODEL", "base")  # "small" acierta algo más y tarda unas 4 veces más
-MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media", "models")
+MODEL_DIR = os.getenv("LYRICS_MODEL_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "media", "models")
 MIN_LINES = 0.7     # fracción de líneas reconocidas para dar el resultado por bueno
 WORD_SECONDS = 0.33
 SKIP = 0.35         # coste de saltarse una palabra al emparejar

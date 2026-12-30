@@ -112,12 +112,12 @@ class LyricsTests(unittest.TestCase):
             out = []
             for _ in range(times):
                 out.append(await lyrics.find("Demo", "Ana", 100, video))
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.4)
             return out
 
         lyrics._align_paused_until = 0.0
         with patch.object(align, "available", return_value=True), patch.object(align, "run", side_effect=run) as spy, \
-                patch.object(lyrics, "audio_file", lambda _v: path), patch.object(lyrics, "_listening", asyncio.Semaphore(1)):
+                patch.object(lyrics, "audio_file", lambda _v: path), patch.object(lyrics, "_turns", lyrics.Turns()):
             return asyncio.run(go()), spy
 
     def test_listens_once_and_saves_it(self):

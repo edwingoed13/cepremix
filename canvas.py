@@ -5,10 +5,11 @@ teléfono. Se sacan una sola vez por canción y se guardan en media/canvas (1 o 
 se conserva ese trozo: el videoclip se baja a un archivo temporal y se borra al terminar.
 
 GET /canvas/{id} -> 200 video | 202 preparándose | 404 esta canción no tiene videoclip
+Se prepara solo el formato que piden: el otro, cuando alguien lo necesite.
 GET /canvas/{id}?solo=1 -> lo deja preparándose sin descargarlo (204 si ya está)
 
-El trabajo corre en otro proceso con prioridad baja (`python canvas.py --id=ID carpeta formato`), de dos
-en dos, para no quitarle velocidad a la música. CANVAS=off lo desactiva.
+El trabajo corre en otro proceso con prioridad baja (`python canvas.py --id=ID carpeta formato`), de uno
+en uno y nunca a la vez que se escucha una letra: ambos piden mucha CPU y memoria. CANVAS=off lo desactiva.
 """
 from __future__ import annotations
 
@@ -27,10 +28,13 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
 
+from turns import Turns
+
 router = APIRouter(tags=["canvas"])
 
 SCENES = 6  # escenas de distintas partes del videoclip
 SCENE = 3  # segundos de cada una
+SHRINK = 4  # las muestras se miran a un cuarto de tamaño: mucha menos memoria
 SAMPLES = 12  # momentos que se miran para elegirlas
 FADE = 10  # fotogramas que se funden entre escenas, y del final al principio
 WIDTH, HEIGHT = 608, 1080  # vertical, como la pantalla del celular
@@ -52,7 +56,6 @@ MAX_WAITING = 6
 TIMEOUT = 180
 CHUNK = 2 * 1024 * 1024
 PARALLEL = 4  # trozos a la vez
-WORKERS = 2  # que la canción siguiente no haga esperar a la que suena
 MAX_SOURCE = 80 * 1024 * 1024  # si pesa más, se usa la calidad siguiente
 # protocol=https: las versiones m3u8 (como la "premium" de 1080p) no se pueden bajar de golpe y tardan minutos
 SOURCE = (
@@ -158,10 +161,11 @@ def make_clip(url: str, headers: Dict[str, str], outs: Dict[str, str]) -> bool:
 
         # Muestras repartidas por todo el video: para quitar bandas negras y elegir las mejores escenas
         looks: List[Any] = []
+        small_w, small_h = stream.codec_context.width // SHRINK, stream.codec_context.height // SHRINK
         for part in np.linspace(0.12, 0.85, SAMPLES):
             frame = frame_at(length * float(part))
             if not looks or frame.time - looks[-1][0] > SCENE + 1:
-                looks.append((frame.time, frame.to_ndarray(format="rgb24").astype(np.int16)))
+                looks.append((frame.time, frame.reformat(small_w, small_h, "rgb24").to_ndarray().astype(np.int16)))
         if len(looks) < SCENES:
             return False
         images = np.stack([image for _, image in looks])
@@ -171,8 +175,10 @@ def make_clip(url: str, headers: Dict[str, str], outs: Dict[str, str]) -> bool:
         rows, cols = np.where(lit.mean(axis=1) > 0.1)[0], np.where(lit.mean(axis=0) > 0.1)[0]
         if not len(rows) or not len(cols):
             return False
-        top, left = int(rows[0]), int(cols[0])
-        height, width = int(rows[-1]) - top + 1, int(cols[-1]) - left + 1
+        # De vuelta al tamaño real; si hay banda, un poco más adentro para que no asome
+        top, left = (int(edge[0]) and (int(edge[0]) + 1) * SHRINK for edge in (rows, cols))
+        height = (int(rows[-1]) + (int(rows[-1]) == small_h - 1)) * SHRINK - top
+        width = (int(cols[-1]) + (int(cols[-1]) == small_w - 1)) * SHRINK - left
         crop_w = min(width, int(height * WIDTH / HEIGHT)) // 2 * 2
         crop_h = min(height, int(crop_w * HEIGHT / WIDTH)) // 2 * 2
         left, top = left + (width - crop_w) // 2, top + (height - crop_h) // 2
@@ -256,9 +262,10 @@ def make_clip(url: str, headers: Dict[str, str], outs: Dict[str, str]) -> bool:
 
 
 # ------------------------------------------------------------------ servidor
-_jobs: Dict[str, "asyncio.Task[None]"] = {}
+_jobs: Dict[Any, "asyncio.Task[None]"] = {}  # (id, formato)
 _failed: Dict[str, float] = {}
-_one: Optional[asyncio.Semaphore] = None
+_turns = Turns()
+hold = lambda: False  # la pone main.py: cierto mientras se escucha una letra
 cookies_file = lambda: None  # la pone main.py
 
 
@@ -274,12 +281,12 @@ def _fresh(path: str, ttl: float) -> bool:
     return os.path.exists(path) and time.time() - os.path.getmtime(path) < ttl
 
 
-def _run(video_id: str, first: str) -> int:
+def _run(video_id: str, name: str) -> int:
     flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     env = {**os.environ, "CANVAS_COOKIES": cookies_file() or "", "PYTHONIOENCODING": "utf-8"}
     done = subprocess.run(
         # "--id=": un id puede empezar por guion
-        [sys.executable, os.path.abspath(__file__), f"--id={video_id}", DIR, first],
+        [sys.executable, os.path.abspath(__file__), f"--id={video_id}", DIR, name],
         capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT, creationflags=flags, env=env,
     )
     if done.returncode not in (0, NO_VIDEO):
@@ -304,12 +311,11 @@ def _trim() -> None:
         total -= size
 
 
-async def _make(video_id: str, first: str) -> None:
-    global _one
-    _one = _one or asyncio.Semaphore(WORKERS)
+async def _make(video_id: str, name: str) -> None:
+    key = (video_id, name)
     try:
-        async with _one:
-            code = await asyncio.to_thread(_run, video_id, first)
+        await _turns.wait(key, lambda: hold())
+        code = await asyncio.to_thread(_run, video_id, name)
         if code == NO_VIDEO:
             with open(_path(video_id, NONE), "w"):
                 pass
@@ -322,7 +328,8 @@ async def _make(video_id: str, first: str) -> None:
         _failed[video_id] = time.time()
         print(f"[CANVAS] {video_id} falló: {str(e)[-200:]}")
     finally:
-        _jobs.pop(video_id, None)
+        _turns.done(key)
+        _jobs.pop(key, None)
 
 
 @router.get("/canvas/{video_id}")
@@ -338,46 +345,45 @@ async def get_canvas(video_id: str, f: str = "h264", solo: bool = False):
         return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=604800"})
     if _fresh(_path(video_id, NONE), NONE_TTL) or time.time() - _failed.get(video_id, 0) < RETRY:
         return none
-    if video_id not in _jobs:
+    key = (video_id, f)
+    if key not in _jobs:
         if len(_jobs) >= MAX_WAITING:
             return Response(status_code=503, headers={"Cache-Control": "no-store"})
         os.makedirs(DIR, exist_ok=True)
-        _jobs[video_id] = asyncio.create_task(_make(video_id, f))
+        _jobs[key] = asyncio.create_task(_make(video_id, f))
+    _turns.ask(key, now=not solo)
     return Response(status_code=202, headers={"Cache-Control": "no-store"})
 
 
-def main(video_id: str, folder: str, first: str) -> int:
-    """Entrega primero el formato `first`, el de quien lo pidió; el otro sale unos segundos después."""
+def main(video_id: str, folder: str, name: str) -> int:
     Thread(target=importlib.import_module, args=("yt_dlp",), daemon=True).start()  # se carga mientras se busca
     clip = find_video(video_id)
     if not clip:
         return NO_VIDEO
     try:
-        return build(clip, video_id, folder, first, SOURCE)
+        return build(clip, video_id, folder, name, SOURCE)
     except Exception as e:
         print(f"segundo intento, más ligero: {e}", file=sys.stderr)
-        return build(clip, video_id, folder, first, LIGHT)
+        return build(clip, video_id, folder, name, LIGHT)
 
 
-def build(clip: str, video_id: str, folder: str, first: str, quality: str) -> int:
+def build(clip: str, video_id: str, folder: str, name: str, quality: str) -> int:
     info = stream_url(clip, os.getenv("CANVAS_COOKIES"), quality)
-    outs = {name: os.path.join(folder, f"{video_id}.{VERSION}.{name}.mp4") for name in FORMATS}
-    parts = {name: out + ".part" for name, out in outs.items()}
-    full = os.path.join(folder, f"{video_id}.full.part")
+    out = os.path.join(folder, f"{video_id}.{VERSION}.{name}.mp4")
+    part, full = out + ".part", out + ".full.part"
     source, headers, size = info["url"], info.get("http_headers") or {}, info.get("filesize") or 0
     try:
         if 0 < size <= MAX_SOURCE:
             download(source, headers, size, full)
             source, headers = full, {}
-        for name in sorted(outs, key=lambda name: name != first):
-            if not make_clip(source, headers, {name: parts[name]}):
-                return NO_VIDEO
-            os.replace(parts[name], outs[name])
+        if not make_clip(source, headers, {name: part}):
+            return NO_VIDEO
+        os.replace(part, out)
         return 0
     finally:
-        for part in (*parts.values(), full):
-            if os.path.exists(part):
-                os.remove(part)
+        for path in (part, full):
+            if os.path.exists(path):
+                os.remove(path)
 
 
 if __name__ == "__main__":
