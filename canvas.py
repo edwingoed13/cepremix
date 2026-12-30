@@ -1,7 +1,7 @@
 """Videos cortos de fondo, como los "Canvas" de Spotify: 18 s con escenas del videoclip, mudos y en bucle.
 
 No son GIF: son MP4 (AV1 o H.264), que pesan unas diez veces menos y los mueve el chip de video del
-teléfono. Se sacan una sola vez por canción y se guardan en media/canvas (alrededor de 1 MB en AV1). Solo
+teléfono. Se sacan una sola vez por canción y se guardan en media/canvas (1 o 2 MB). Solo
 se conserva ese trozo: el videoclip se baja a un archivo temporal y se borra al terminar.
 
 GET /canvas/{id} -> 200 video | 202 preparándose | 404 esta canción no tiene videoclip
@@ -37,7 +37,7 @@ WIDTH, HEIGHT = 608, 1080  # vertical, como la pantalla del celular
 VERSION = "v3"  # al cambiar la calidad se sube, aquí y en canvas.ts: los anteriores se rehacen
 # AV1 pesa cerca de la mitad y lo leen Chrome, Android, Edge y Firefox. H.264, para el resto (iPhone).
 FORMATS = {
-    "av1": ("libsvtav1", {"preset": "6", "crf": "38", "svtav1-params": "tune=0:lp=2:film-grain=0"}),
+    "av1": ("libsvtav1", {"preset": "6", "crf": "38", "svtav1-params": "tune=0:lp=2:film-grain=0:mbr=800"}),
     "h264": ("libx264", {"preset": "medium", "crf": "28", "maxrate": "750k", "bufsize": "3000k", "profile": "high", "tune": "film"}),
 }
 NO_VIDEO = 3  # código de salida: la canción no tiene videoclip
@@ -45,14 +45,21 @@ NO_VIDEO = 3  # código de salida: la canción no tiene videoclip
 DIR = os.path.join("media", "canvas")
 MAX_BYTES = int(os.getenv("CANVAS_CACHE_MAX_MB", "1000")) * 1024 * 1024
 ENABLED = os.getenv("CANVAS", "on").strip().lower() not in ("off", "0", "false", "no")
-NONE_TTL = 30 * 86400  # por si más adelante sale el videoclip
+NONE = "novideo"  # marca de que la canción no tiene videoclip
+NONE_TTL = 7 * 86400  # por si más adelante sale el videoclip o la búsqueda no lo encontró
 RETRY = 3600  # tras un fallo de red o de YouTube
 MAX_WAITING = 6
 TIMEOUT = 180
 CHUNK = 2 * 1024 * 1024
 PARALLEL = 4  # trozos a la vez
 WORKERS = 2  # que la canción siguiente no haga esperar a la que suena
-MAX_SOURCE = 80 * 1024 * 1024  # videoclips más pesados: se leen por partes desde internet (más lento)
+MAX_SOURCE = 80 * 1024 * 1024  # si pesa más, se usa la calidad siguiente
+# protocol=https: las versiones m3u8 (como la "premium" de 1080p) no se pueden bajar de golpe y tardan minutos
+SOURCE = (
+    f"bestvideo[protocol=https][ext=mp4][dynamic_range=?SDR][height<=1080][height>=340][filesize<{MAX_SOURCE}]"
+    "/bestvideo[protocol=https][height<=1080]/bestvideo[height<=1080]"
+)
+LIGHT = "bestvideo[protocol=https][vcodec^=avc1][height<=480]/bestvideo[protocol=https][height<=480]"  # segundo intento
 _ID_RE = re.compile(r"^[\w-]{11}$")
 
 
@@ -86,18 +93,20 @@ def find_video(video_id: str) -> Optional[str]:
         return video_id
     title = song.get("title") or ""
     artist = ", ".join(a["name"] for a in song.get("artists") or [] if a.get("name"))
-    for video in yt.search(f"{title} {artist}", filter="videos", limit=10):
-        names = " ".join(a.get("name") or "" for a in video.get("artists") or [])
-        if video.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" and same_song(title, artist, video.get("title") or "", names):
-            return video.get("videoId")
+    # YouTube no responde siempre lo mismo: con el artista delante acierta más, y se prueba de dos formas
+    for query in (f"{artist} {title}", f"{artist} - {title} (Video Oficial)"):
+        for video in yt.search(query, filter="videos", limit=10):
+            names = " ".join(a.get("name") or "" for a in video.get("artists") or [])
+            if video.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" and same_song(title, artist, video.get("title") or "", names):
+                return video.get("videoId")
     return None
 
 
-def stream_url(video_id: str, cookies: Optional[str]) -> Dict[str, Any]:
+def stream_url(video_id: str, cookies: Optional[str], source: str = SOURCE) -> Dict[str, Any]:
     import yt_dlp
 
     options: Dict[str, Any] = {
-        "format": "bestvideo[ext=mp4][dynamic_range=?SDR][height<=1080][height>=340]/bestvideo[height<=1080]",
+        "format": source,
         "quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
         "js_runtimes": {"deno": {}, "node": {}},
     }
@@ -282,7 +291,7 @@ def _trim() -> None:
     """Borra los de versiones anteriores y, si se pasa del límite, los que llevan más tiempo sin verse."""
     for name in os.listdir(DIR):
         path = os.path.join(DIR, name)
-        old = name.endswith(".mp4") and f".{VERSION}." not in name
+        old = name.endswith(".none") or name.endswith(".mp4") and f".{VERSION}." not in name
         lost = name.endswith(".part") and not _fresh(path, RETRY)  # el servidor se apagó a medias
         if old or lost:
             os.remove(path)
@@ -302,7 +311,7 @@ async def _make(video_id: str, first: str) -> None:
         async with _one:
             code = await asyncio.to_thread(_run, video_id, first)
         if code == NO_VIDEO:
-            with open(_path(video_id, "none"), "w"):
+            with open(_path(video_id, NONE), "w"):
                 pass
         else:
             _trim()
@@ -327,7 +336,7 @@ async def get_canvas(video_id: str, f: str = "h264", solo: bool = False):
             return Response(status_code=204, headers={"Cache-Control": "no-store"})
         os.utime(path)
         return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=604800"})
-    if _fresh(_path(video_id, "none"), NONE_TTL) or time.time() - _failed.get(video_id, 0) < RETRY:
+    if _fresh(_path(video_id, NONE), NONE_TTL) or time.time() - _failed.get(video_id, 0) < RETRY:
         return none
     if video_id not in _jobs:
         if len(_jobs) >= MAX_WAITING:
@@ -343,7 +352,15 @@ def main(video_id: str, folder: str, first: str) -> int:
     clip = find_video(video_id)
     if not clip:
         return NO_VIDEO
-    info = stream_url(clip, os.getenv("CANVAS_COOKIES"))
+    try:
+        return build(clip, video_id, folder, first, SOURCE)
+    except Exception as e:
+        print(f"segundo intento, más ligero: {e}", file=sys.stderr)
+        return build(clip, video_id, folder, first, LIGHT)
+
+
+def build(clip: str, video_id: str, folder: str, first: str, quality: str) -> int:
+    info = stream_url(clip, os.getenv("CANVAS_COOKIES"), quality)
     outs = {name: os.path.join(folder, f"{video_id}.{VERSION}.{name}.mp4") for name in FORMATS}
     parts = {name: out + ".part" for name, out in outs.items()}
     full = os.path.join(folder, f"{video_id}.full.part")

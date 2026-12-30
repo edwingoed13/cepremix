@@ -113,6 +113,32 @@ class Route(unittest.IsolatedAsyncioTestCase):
         with patch.object(canvas, "ENABLED", False):
             self.assertEqual(await self.status(), 404)
 
+    def test_source_is_a_plain_download(self):
+        import yt_dlp
+
+        def video(format_id, vcodec, height, protocol="https", ext="mp4", size=20_000_000):
+            return {"filesize": size if protocol == "https" else None, "format_id": format_id, "url": "http://x", "ext": ext, "vcodec": vcodec, "acodec": "none", "height": height, "width": height * 16 // 9, "protocol": protocol}
+
+        formats = [
+            video("135", "avc1.4D401E", 480), video("137", "avc1.640028", 1080), video("248", "vp9", 1080, ext="webm"),
+            video("399", "av01.0.08M.08", 1080), video("401", "av01.0.12M.08", 2160), video("616", "vp09.00.40.08", 1080, "m3u8_native"),
+        ]
+        def pick(source, formats):
+            with yt_dlp.YoutubeDL({"quiet": True, "format": source, "skip_download": True, "simulate": True}) as ydl:
+                data = {"id": "x", "title": "x", "extractor": "x", "webpage_url": "http://x", "formats": [dict(f) for f in formats]}
+                return ydl.process_video_result(data, download=False)["format_id"]
+
+        self.assertEqual(pick(canvas.SOURCE, formats), "399")
+        self.assertEqual(pick(canvas.LIGHT, formats), "135")
+        # Un videoclip muy largo: baja de calidad en vez de ir por el camino lento
+        heavy = [{**f, "filesize": 200_000_000} if f["height"] >= 1080 and f["filesize"] else f for f in formats]
+        self.assertEqual(pick(canvas.SOURCE, heavy + [video("398", "av01.0.05M.08", 720)]), "398")
+
+    def test_second_try_is_lighter(self):
+        with patch.object(canvas, "find_video", return_value="x"), patch.object(canvas, "build", side_effect=[RuntimeError("403"), 0]) as build:
+            self.assertEqual(canvas.main("abcdefghijk", ".", "av1"), 0)
+        self.assertEqual([c.args[-1] for c in build.call_args_list], [canvas.SOURCE, canvas.LIGHT])
+
     async def test_trim_keeps_recent(self):
         for i, name in enumerate("abc"):
             path = canvas._path(name * 11)
