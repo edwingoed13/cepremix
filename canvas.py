@@ -47,7 +47,7 @@ FORMATS = {
 NO_VIDEO = 3  # código de salida: la canción no tiene videoclip
 
 DIR = os.path.join("media", "canvas")
-MAX_BYTES = int(os.getenv("CANVAS_CACHE_MAX_MB", "1000")) * 1024 * 1024
+MAX_BYTES = int(os.getenv("CANVAS_CACHE_MAX_MB", "5000")) * 1024 * 1024
 ENABLED = os.getenv("CANVAS", "on").strip().lower() not in ("off", "0", "false", "no")
 NONE = "novideo"  # marca de que la canción no tiene videoclip
 NONE_TTL = 7 * 86400  # por si más adelante sale el videoclip o la búsqueda no lo encontró

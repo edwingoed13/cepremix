@@ -1326,7 +1326,7 @@ async def _get_audio_source(video_id: str) -> Dict[str, Any]:
 # disco (~3 MB): desde entonces carga al instante para cualquier persona de la oficina.
 # LRU por tamaño: AUDIO_CACHE_MAX_MB (0 = desactivada). Carpeta: media/audio (ignorada en git).
 AUDIO_CACHE_DIR = os.path.join(MEDIA_DIR, "audio")
-AUDIO_CACHE_MAX_BYTES = int(os.getenv("AUDIO_CACHE_MAX_MB", "4000")) * 1024 * 1024
+AUDIO_CACHE_MAX_BYTES = int(os.getenv("AUDIO_CACHE_MAX_MB", "10000")) * 1024 * 1024
 # Tope por canción: ~20 MB son ~20 min de audio. Lo más largo (mixes de horas) no se guarda.
 AUDIO_CACHE_MAX_FILE_BYTES = int(os.getenv("AUDIO_CACHE_MAX_FILE_MB", "20")) * 1024 * 1024
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
