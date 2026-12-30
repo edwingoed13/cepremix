@@ -376,6 +376,7 @@ function browse(query: string): void {
 /* Resultados: mejor resultado + canciones (Spotify) */
 .results {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* sin el 0, un título largo ensancha la página entera */
   gap: var(--space-6);
   margin-top: var(--space-5);
 }
@@ -426,7 +427,7 @@ function browse(query: string): void {
   object-fit: cover;
 }
 .top-t {
-  margin: var(--space-4) 0 0;
+  margin: var(--space-4) 60px 0 0; /* sitio para el botón */
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -444,7 +445,7 @@ function browse(query: string): void {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-2) 60px 0 0;
   font-size: 14px;
   color: var(--text-muted);
 }
@@ -586,7 +587,7 @@ function browse(query: string): void {
     max-width: 560px;
   }
   .results {
-    grid-template-columns: minmax(300px, 2fr) 3fr;
+    grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
     align-items: start;
   }
   .artist {

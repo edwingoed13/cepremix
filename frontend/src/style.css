@@ -619,7 +619,7 @@ img {
   border: 0;
   outline: none;
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px; /* con menos, el iPhone acerca la página al escribir */
   font-family: inherit;
 }
 .field input::placeholder {

@@ -105,6 +105,7 @@ watch(
 /* ---- Layout móvil (mobile-first) ---- */
 .shell-m {
   min-height: 100dvh;
+  overflow-x: clip; /* nada puede desplazar la app hacia un lado */
 }
 .shell-login {
   height: 100dvh;
