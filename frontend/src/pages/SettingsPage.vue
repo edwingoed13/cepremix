@@ -4,6 +4,7 @@ import {
   Sun,
   Moon,
   BarChart3,
+  Clapperboard,
   Heart,
   Clock,
   ListMusic,
@@ -28,6 +29,7 @@ import { useUiStore } from '@/shared/lib/ui.store'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
 import { useAuthStore } from '@/features/auth/auth.store'
+import { canvasOn } from '@/features/player/canvas'
 import { useOfflineStore } from '@/features/offline/offline.store'
 import { useInstallStore } from '@/features/install/install.store'
 import UserAvatar from '@/shared/ui/UserAvatar.vue'
@@ -192,6 +194,14 @@ async function logout(): Promise<void> {
           <small>Las barras siguen la música. En iPhone puede cortar el audio con la pantalla bloqueada</small>
         </span>
         <span class="switch" :class="{ on: realSpectrum }" aria-hidden="true"><i /></span>
+      </li>
+      <li class="item" role="switch" tabindex="0" :aria-checked="canvasOn" @click="canvasOn = !canvasOn" @keydown.enter="canvasOn = !canvasOn">
+        <span class="ic"><Clapperboard :size="18" /></span>
+        <span class="label">
+          Video de fondo
+          <small>Un trozo corto del videoclip en el reproductor, si la canción lo tiene. No se usa con ahorro de datos</small>
+        </span>
+        <span class="switch" :class="{ on: canvasOn }" aria-hidden="true"><i /></span>
       </li>
     </ul>
 

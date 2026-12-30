@@ -44,6 +44,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin && (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/audio/') ||
+    url.pathname.startsWith('/canvas/') ||
     url.pathname.startsWith('/stream/') ||
     url.pathname.startsWith('/ws') ||
     url.pathname === '/sw.js'

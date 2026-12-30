@@ -786,6 +786,8 @@ import music  # búsqueda estilo Spotify con YouTube Music: /api/music/search, /
 app.include_router(music.router)
 import lyrics  # /api/lyrics (letras guardadas en SQLite)
 app.include_router(lyrics.router)
+import canvas  # /canvas/{id}: trozo corto del videoclip para el fondo del reproductor
+app.include_router(canvas.router)
 
 def _is_proxied(request: Request) -> bool:
     """True si la petición llegó por un proxy (Cloudflare Tunnel = desde internet).
@@ -1333,6 +1335,8 @@ def _cached_audio_file(video_id: str) -> Optional[str]:
             return p
     return None
 
+canvas.cookies_file = _ytdlp_cookies
+canvas.ENABLED = canvas.ENABLED and AUDIO_PROXY_ENABLED  # donde YouTube bloquea el audio, también el video
 lyrics.audio_file = _cached_audio_file  # para poner tiempos a las letras escuchando la canción
 
 def _evict_audio_cache() -> None:

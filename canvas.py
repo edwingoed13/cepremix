@@ -1,0 +1,366 @@
+"""Videos cortos de fondo, como los "Canvas" de Spotify: 18 s con escenas del videoclip, mudos y en bucle.
+
+No son GIF: son MP4 (AV1 o H.264), que pesan unas diez veces menos y los mueve el chip de video del
+teléfono. Se sacan una sola vez por canción y se guardan en media/canvas (unos 550 KB en AV1). Solo
+se conserva ese trozo: el videoclip se baja a un archivo temporal y se borra al terminar.
+
+GET /canvas/{id} -> 200 video | 202 preparándose | 404 esta canción no tiene videoclip
+GET /canvas/{id}?solo=1 -> lo deja preparándose sin descargarlo (204 si ya está)
+
+El trabajo corre en otro proceso con prioridad baja (`python canvas.py --id=ID carpeta formato`), de dos
+en dos, para no quitarle velocidad a la música. CANVAS=off lo desactiva.
+"""
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from threading import Thread
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter
+from fastapi.responses import FileResponse, Response
+
+router = APIRouter(tags=["canvas"])
+
+SCENES = 6  # escenas de distintas partes del videoclip
+SCENE = 3  # segundos de cada una
+SAMPLES = 12  # momentos que se miran para elegirlas
+FADE = 10  # fotogramas que se funden entre escenas, y del final al principio
+WIDTH, HEIGHT = 540, 720
+VERSION = "v2"  # al cambiar la calidad se sube, aquí y en canvas.ts: los anteriores se rehacen
+# AV1 pesa cerca de la mitad y lo leen Chrome, Android, Edge y Firefox. H.264, para el resto (iPhone).
+FORMATS = {
+    "av1": ("libsvtav1", {"preset": "6", "crf": "44", "svtav1-params": "tune=0:lp=2:film-grain=0"}),
+    "h264": ("libx264", {"preset": "medium", "crf": "29", "maxrate": "380k", "bufsize": "1520k", "profile": "high", "tune": "film"}),
+}
+NO_VIDEO = 3  # código de salida: la canción no tiene videoclip
+
+DIR = os.path.join("media", "canvas")
+MAX_BYTES = int(os.getenv("CANVAS_CACHE_MAX_MB", "1000")) * 1024 * 1024
+ENABLED = os.getenv("CANVAS", "on").strip().lower() not in ("off", "0", "false", "no")
+NONE_TTL = 30 * 86400  # por si más adelante sale el videoclip
+RETRY = 3600  # tras un fallo de red o de YouTube
+MAX_WAITING = 6
+TIMEOUT = 180
+CHUNK = 2 * 1024 * 1024
+PARALLEL = 4  # trozos a la vez
+WORKERS = 2  # que la canción siguiente no haga esperar a la que suena
+MAX_SOURCE = 80 * 1024 * 1024  # videoclips más pesados: se leen por partes desde internet (más lento)
+_ID_RE = re.compile(r"^[\w-]{11}$")
+
+
+# ------------------------------------------------------------------ elegir el videoclip
+def _words(text: str) -> List[str]:
+    text = unicodedata.normalize("NFD", text.casefold())
+    return re.findall(r"[^\W_]+", "".join(c for c in text if not unicodedata.combining(c)))
+
+
+def same_song(title: str, artist: str, other_title: str, other_artist: str) -> bool:
+    """El video es de esa canción: están todas las palabras del título y el artista principal."""
+    core = _words(re.sub(r"[(\[].*?[)\]]", " ", title)) or _words(title)
+    other = _words(other_title)
+    main = _words(re.split(r",|&| y | feat| ft", artist)[0])
+    who = set(_words(other_artist)) | set(other)
+    versions = {"live", "vivo", "cover", "karaoke", "remix", "acustico", "acoustic", "lyric", "lyrics", "letra"}
+    if (versions & set(other)) - set(_words(title)):
+        return False  # es otra versión, o solo la letra escrita
+    return bool(core and main) and set(core) <= set(other) and set(main) <= who
+
+
+def find_video(video_id: str) -> Optional[str]:
+    """Id del videoclip oficial. Las canciones de YouTube Music suelen ser la carátula fija."""
+    from ytmusicapi import YTMusic
+
+    yt = YTMusic(language="en", location="PE")
+    song = next(iter(yt.get_watch_playlist(video_id, limit=1).get("tracks") or []), None)
+    if not song:
+        return None
+    if song.get("videoType") == "MUSIC_VIDEO_TYPE_OMV":
+        return video_id
+    title = song.get("title") or ""
+    artist = ", ".join(a["name"] for a in song.get("artists") or [] if a.get("name"))
+    for video in yt.search(f"{title} {artist}", filter="videos", limit=10):
+        names = " ".join(a.get("name") or "" for a in video.get("artists") or [])
+        if video.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" and same_song(title, artist, video.get("title") or "", names):
+            return video.get("videoId")
+    return None
+
+
+def stream_url(video_id: str, cookies: Optional[str]) -> Dict[str, Any]:
+    import yt_dlp
+
+    options: Dict[str, Any] = {
+        "format": "bestvideo[vcodec^=avc1][height<=720][height>=340]/bestvideo[height<=720]",
+        "quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
+        "js_runtimes": {"deno": {}, "node": {}},
+    }
+    if cookies:
+        options["cookiefile"] = cookies
+    with yt_dlp.YoutubeDL(options) as ydl:
+        info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+    wait = float(info.get("available_at") or 0) - time.time()  # YouTube responde 403 antes de esa hora
+    if 0 < wait < 30:
+        time.sleep(wait + 0.3)
+    return info
+
+
+def download(url: str, headers: Dict[str, str], size: int, out: str) -> None:
+    """Por trozos: YouTube frena las descargas de una sola pieza."""
+    import httpx
+
+    with httpx.Client(timeout=30, follow_redirects=True) as client, ThreadPoolExecutor(PARALLEL) as pool, open(out, "wb") as f:
+
+        def get(start: int) -> bytes:
+            end = min(start + CHUNK, size) - 1
+            part = client.get(url, headers={**headers, "Range": f"bytes={start}-{end}"})
+            part.raise_for_status()
+            if len(part.content) != end - start + 1:
+                raise RuntimeError("descarga cortada")
+            return part.content
+
+        for data in pool.map(get, range(0, size, CHUNK)):
+            f.write(data)
+
+
+# ------------------------------------------------------------------ recortar y codificar
+def make_clip(url: str, headers: Dict[str, str], outs: Dict[str, str]) -> bool:
+    """Guarda el bucle en cada formato de `outs`. False si la imagen no se mueve (carátula fija)."""
+    import av
+    import numpy as np
+
+    http = {"headers": "".join(f"{k}: {v}\r\n" for k, v in headers.items()), "multiple_requests": "1"} if url.startswith("http") else {}
+    with av.open(url, options=http, timeout=30) as source:
+        stream = source.streams.video[0]
+        stream.codec_context.thread_count = 2
+        length = float(source.duration or 0) / av.time_base
+        if length < SCENES * (SCENE + 1) * 1.5:
+            return False
+
+        def frame_at(second: float) -> Any:
+            source.seek(int(second / stream.time_base), stream=stream)
+            return next(source.decode(stream))
+
+        # Muestras repartidas por todo el video: para quitar bandas negras y elegir las mejores escenas
+        looks: List[Any] = []
+        for part in np.linspace(0.12, 0.85, SAMPLES):
+            frame = frame_at(length * float(part))
+            if not looks or frame.time - looks[-1][0] > SCENE + 1:
+                looks.append((frame.time, frame.to_ndarray(format="rgb24").astype(np.int16)))
+        if len(looks) < SCENES:
+            return False
+        images = np.stack([image for _, image in looks])
+        if np.abs(images[1:] - images[:-1]).mean() < 4:
+            return False
+        lit = images.max(axis=(0, 3)) > 40
+        rows, cols = np.where(lit.mean(axis=1) > 0.1)[0], np.where(lit.mean(axis=0) > 0.1)[0]
+        if not len(rows) or not len(cols):
+            return False
+        top, left = int(rows[0]), int(cols[0])
+        height, width = int(rows[-1]) - top + 1, int(cols[-1]) - left + 1
+        crop_w = min(width, int(height * WIDTH / HEIGHT)) // 2 * 2
+        crop_h = min(height, int(crop_w * HEIGHT / WIDTH)) // 2 * 2
+        left, top = left + (width - crop_w) // 2, top + (height - crop_h) // 2
+
+        def appeal(image: Any) -> float:
+            light = image.mean()
+            return min(light, 110.0) + (image.max(axis=2) - image.min(axis=2)).mean() * 0.6
+
+        best = sorted(looks, key=lambda look: appeal(look[1]), reverse=True)[:SCENES]
+        starts = sorted(time_ for time_, _ in best)  # en el orden del videoclip
+
+        rate = float(stream.average_rate or 25)
+        step = 2 if rate > 31 else 1  # a 50-60 fps, la mitad: pesa menos y no se nota
+        fps = max(1, round(rate / step))
+        each = round(SCENE * fps)
+        shaper = av.video.reformatter.VideoReformatter()
+
+        def scene(start: float) -> Any:
+            """`each` + FADE fotogramas recortados desde ese segundo."""
+            source.seek(int(start / stream.time_base), stream=stream)
+            count = 0
+            for i, frame in enumerate(source.decode(stream)):
+                if i % step:
+                    continue
+                part = frame.to_ndarray(format="rgb24")[top:top + crop_h, left:left + crop_w]
+                small = av.VideoFrame.from_ndarray(np.ascontiguousarray(part), format="rgb24")
+                yield shaper.reformat(small, width=WIDTH, height=HEIGHT, format="rgb24", interpolation="AREA").to_ndarray()
+                count += 1
+                if count == each + FADE:
+                    return
+
+        targets = []
+        try:
+            for name, out in outs.items():
+                target = av.open(out, "w", format="mp4", options={"movflags": "+faststart"})
+                encoder, options = FORMATS[name]
+                video = target.add_stream(encoder, rate=fps)
+                targets.append((target, video))
+                codec = video.codec_context
+                codec.width, codec.height, codec.pix_fmt = WIDTH, HEIGHT, "yuv420p"
+                codec.thread_count = 2
+                codec.gop_size = fps * 10  # solo se ve de corrido: pocos fotogramas completos, pesa menos
+                codec.options = options
+
+            def emit(pixels: Any) -> None:
+                for target, video in targets:
+                    target.mux(video.encode(av.VideoFrame.from_ndarray(pixels.astype(np.uint8), format="rgb24")))
+
+            def blend(old: Any, new: Any, i: int) -> Any:
+                mix = (i + 1) / (FADE + 1)
+                return old * (1 - mix) + new * mix
+
+            first: List[Any] = []  # el principio, para fundirlo con el final y que el bucle no salte
+            tail: List[Any] = []  # el final de cada escena, para fundirlo con la siguiente
+            for start in starts:
+                ending: List[Any] = []
+                count = 0
+                for count, pixels in enumerate(scene(start), 1):
+                    if count > each:
+                        ending.append(pixels)
+                    elif count > FADE:
+                        emit(pixels)
+                    elif tail:
+                        emit(blend(tail[count - 1], pixels, count - 1))
+                    else:
+                        first.append(pixels)
+                if count < each + FADE:
+                    return False
+                tail = ending
+            for i in range(FADE):
+                emit(blend(tail[i], first[i], i))
+            for target, video in targets:
+                target.mux(video.encode())
+        finally:
+            for target, _ in targets:
+                target.close()
+        return True
+
+
+# ------------------------------------------------------------------ servidor
+_jobs: Dict[str, "asyncio.Task[None]"] = {}
+_failed: Dict[str, float] = {}
+_one: Optional[asyncio.Semaphore] = None
+cookies_file = lambda: None  # la pone main.py
+
+
+def available() -> bool:
+    return ENABLED and all(importlib.util.find_spec(name) for name in ("av", "numpy", "yt_dlp", "ytmusicapi"))
+
+
+def _path(video_id: str, ext: str = f"{VERSION}.h264.mp4") -> str:
+    return os.path.join(DIR, f"{video_id}.{ext}")
+
+
+def _fresh(path: str, ttl: float) -> bool:
+    return os.path.exists(path) and time.time() - os.path.getmtime(path) < ttl
+
+
+def _run(video_id: str, first: str) -> int:
+    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    env = {**os.environ, "CANVAS_COOKIES": cookies_file() or "", "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run(
+        # "--id=": un id puede empezar por guion
+        [sys.executable, os.path.abspath(__file__), f"--id={video_id}", DIR, first],
+        capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT, creationflags=flags, env=env,
+    )
+    if done.returncode not in (0, NO_VIDEO):
+        raise RuntimeError((done.stderr or "").strip()[-200:])
+    return done.returncode
+
+
+def _trim() -> None:
+    """Borra los de versiones anteriores y, si se pasa del límite, los que llevan más tiempo sin verse."""
+    for name in os.listdir(DIR):
+        path = os.path.join(DIR, name)
+        old = name.endswith(".mp4") and f".{VERSION}." not in name
+        lost = name.endswith(".part") and not _fresh(path, RETRY)  # el servidor se apagó a medias
+        if old or lost:
+            os.remove(path)
+    files = [(os.path.getmtime(p), os.path.getsize(p), p) for p in (os.path.join(DIR, n) for n in os.listdir(DIR)) if p.endswith(".mp4")]
+    total = sum(size for _, size, _ in files)
+    for _, size, path in sorted(files):
+        if total <= MAX_BYTES:
+            break
+        os.remove(path)
+        total -= size
+
+
+async def _make(video_id: str, first: str) -> None:
+    global _one
+    _one = _one or asyncio.Semaphore(WORKERS)
+    try:
+        async with _one:
+            code = await asyncio.to_thread(_run, video_id, first)
+        if code == NO_VIDEO:
+            with open(_path(video_id, "none"), "w"):
+                pass
+        else:
+            _trim()
+        print(f"[CANVAS] {video_id} {'listo' if code == 0 else 'no tiene videoclip'}")
+    except Exception as e:
+        if len(_failed) > 500:
+            _failed.clear()
+        _failed[video_id] = time.time()
+        print(f"[CANVAS] {video_id} falló: {str(e)[-200:]}")
+    finally:
+        _jobs.pop(video_id, None)
+
+
+@router.get("/canvas/{video_id}")
+async def get_canvas(video_id: str, f: str = "h264", solo: bool = False):
+    none = Response(status_code=404, headers={"Cache-Control": "no-store"})
+    if not _ID_RE.match(video_id) or f not in FORMATS or not available():
+        return none
+    path = _path(video_id, f"{VERSION}.{f}.mp4")
+    if os.path.exists(path):
+        if solo:
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        os.utime(path)
+        return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=604800"})
+    if _fresh(_path(video_id, "none"), NONE_TTL) or time.time() - _failed.get(video_id, 0) < RETRY:
+        return none
+    if video_id not in _jobs:
+        if len(_jobs) >= MAX_WAITING:
+            return Response(status_code=503, headers={"Cache-Control": "no-store"})
+        os.makedirs(DIR, exist_ok=True)
+        _jobs[video_id] = asyncio.create_task(_make(video_id, f))
+    return Response(status_code=202, headers={"Cache-Control": "no-store"})
+
+
+def main(video_id: str, folder: str, first: str) -> int:
+    """Entrega primero el formato `first`, el de quien lo pidió; el otro sale unos segundos después."""
+    Thread(target=importlib.import_module, args=("yt_dlp",), daemon=True).start()  # se carga mientras se busca
+    clip = find_video(video_id)
+    if not clip:
+        return NO_VIDEO
+    info = stream_url(clip, os.getenv("CANVAS_COOKIES"))
+    outs = {name: os.path.join(folder, f"{video_id}.{VERSION}.{name}.mp4") for name in FORMATS}
+    parts = {name: out + ".part" for name, out in outs.items()}
+    full = os.path.join(folder, f"{video_id}.full.part")
+    source, headers, size = info["url"], info.get("http_headers") or {}, info.get("filesize") or 0
+    try:
+        if 0 < size <= MAX_SOURCE:
+            download(source, headers, size, full)
+            source, headers = full, {}
+        for name in sorted(outs, key=lambda name: name != first):
+            if not make_clip(source, headers, {name: parts[name]}):
+                return NO_VIDEO
+            os.replace(parts[name], outs[name])
+        return 0
+    finally:
+        for part in (*parts.values(), full):
+            if os.path.exists(part):
+                os.remove(part)
+
+
+if __name__ == "__main__":
+    if hasattr(os, "nice"):
+        os.nice(10)
+    sys.exit(main(sys.argv[1].removeprefix("--id="), sys.argv[2], sys.argv[3]))

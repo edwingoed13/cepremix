@@ -4,6 +4,7 @@ import { Lock, Headphones, Plus } from 'lucide-vue-next'
 import type { RoomSummary } from './rooms.api'
 import { roomGradient } from './useRoomActions'
 import { useRoomStore } from './room.store'
+import { useCoverTone } from '@/shared/lib/color'
 import { isLetterboxed } from '@/shared/lib/youtube'
 import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 
@@ -13,17 +14,20 @@ const emit = defineEmits<{ open: [] }>()
 const store = useRoomStore()
 const isMine = computed(() => !!props.room && store.roomId === props.room.id && store.active)
 const live = computed(() => (props.room?.listeners ?? 0) > 0 || !!props.room?.now_playing)
+const tone = useCoverTone(() => props.room?.now_playing?.thumbnail)
 const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined))
 </script>
 
 <template>
   <button v-if="create" class="rc rc--new" :class="{ fluid }" @click="emit('open')">
-    <span class="plus"><Plus :size="26" /></span>
-    <span class="new-t">Crear sala</span>
-    <span class="new-s">Escuchen juntos, en sincronía</span>
+    <span class="cover"><span class="plus"><Plus :size="26" /></span></span>
+    <span class="info">
+      <span class="np">Crear sala</span>
+      <span class="ls">Escuchen juntos</span>
+    </span>
   </button>
 
-  <button v-else-if="room" class="rc" :class="{ fluid, mine: isMine }" @click="emit('open')">
+  <button v-else-if="room" class="rc" :class="{ fluid, mine: isMine, tinted: !!tone }" :style="{ '--tone': tone }" @click="emit('open')">
     <span class="cover" :style="{ background: bg }">
       <ArtworkImage
         v-if="room.now_playing"
@@ -96,6 +100,21 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   position: absolute;
   inset: 0;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.84), rgba(0, 0, 0, 0.05) 65%);
+}
+/* Con música: el velo toma el color de la carátula */
+.tinted .shade {
+  background:
+    linear-gradient(to top, rgba(0, 0, 0, 0.3), transparent 40%),
+    linear-gradient(
+      to top,
+      var(--tone) 0 10%,
+      color-mix(in srgb, var(--tone) 78%, transparent) 28%,
+      color-mix(in srgb, var(--tone) 34%, transparent) 46%,
+      transparent 70%
+    );
+}
+.tinted:not(.mine) .cover {
+  box-shadow: 0 16px 28px -14px color-mix(in srgb, var(--tone) 85%, transparent), var(--shadow-1);
 }
 .badges {
   position: absolute;
@@ -173,33 +192,20 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   color: var(--text-muted);
 }
 
-/* Tarjeta "Crear sala" */
-.rc--new {
-  aspect-ratio: auto;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
-  height: calc(var(--w) + 44px);
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius);
+/* "Crear sala": misma forma y tamaño que las demás */
+.rc--new .cover {
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
   background: var(--grad-active);
-  color: var(--text-muted);
-  transition:
-    border-color 0.15s,
-    color 0.15s;
+  box-shadow: none;
+  transition: border-color 0.2s, background 0.2s;
 }
-.rc--new.fluid {
-  height: auto;
-  aspect-ratio: 1 / 1.25;
-}
-.rc--new:hover {
+.rc--new:hover .cover {
   border-color: var(--accent);
-  color: var(--text);
 }
 @media (max-width: 639px) {
   .cover-name { font-size: 15px; }
-  .rc--new.fluid { min-height: 0; }
-  .new-s { font-size: 11px; }
 }
 .plus {
   display: grid;
@@ -207,19 +213,15 @@ const bg = computed(() => (props.room ? roomGradient(props.room.id) : undefined)
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--grad-accent);
+  box-shadow: var(--shadow-accent);
   color: var(--accent-ink);
-  margin-bottom: 4px;
-}
-.new-t {
-  font-weight: 700;
-  color: var(--text);
-}
-.new-s {
-  font-size: 12px;
-  padding: 0 var(--space-3);
+  transition: transform 0.25s var(--ease-spring);
 }
 @media (hover: hover) {
+  .rc:hover .plus {
+    transform: scale(1.1);
+  }
   .rc:hover .cover-img {
     transform: scale(1.05);
   }

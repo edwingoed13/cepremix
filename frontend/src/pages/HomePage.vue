@@ -6,6 +6,7 @@ import { Settings, Play, ArrowUpRight, Radio, Music2 } from 'lucide-vue-next'
 import type { Track } from '@/entities/track'
 import TrackCard from '@/shared/ui/TrackCard.vue'
 import TrackRow from '@/shared/ui/TrackRow.vue'
+import MixCard from '@/shared/ui/MixCard.vue'
 import QuickTile from '@/shared/ui/QuickTile.vue'
 import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
 import RoomCard from '@/features/rooms/RoomCard.vue'
@@ -19,6 +20,7 @@ import { listRooms } from '@/features/rooms/rooms.api'
 import { useRoomActions } from '@/features/rooms/useRoomActions'
 import { recommendForYou, topArtists } from '@/features/recommendations/recommendations'
 import { searchTracks } from '@/features/search/search.api'
+import { useCoverTone } from '@/shared/lib/color'
 import { isLetterboxed } from '@/shared/lib/youtube'
 import { MOODS } from '@/features/search/browse'
 
@@ -52,6 +54,8 @@ const { data: recs, isFetching: recsLoading } = useQuery({
   queryFn: () => recommendForYou(seedTracks.value),
   staleTime: 10 * 60_000,
 })
+
+const heroTone = useCoverTone(() => featured.value?.thumbnail)
 
 /* Mixes por artista (Daily Mix / "Mis mixes") */
 const mixes = computed(() =>
@@ -116,7 +120,7 @@ const greeting = ((): string => {
       </RouterLink>
     </header>
 
-    <section class="hero">
+    <section class="hero" :style="{ '--tone': heroTone }">
       <div class="hero-art" aria-hidden="true">
         <ArtworkImage v-if="featured?.thumbnail" :class="{ lb: isLetterboxed(featured.thumbnail) }" :src="featured.thumbnail" :video-id="featured.id" alt="" />
         <div v-else class="hero-symbol"><Music2 :size="58" :stroke-width="1.2" /></div>
@@ -207,15 +211,7 @@ const greeting = ((): string => {
         </div>
       </div>
       <div class="hscroll">
-        <button v-for="(m, i) in mixes" :key="m.artist" class="mix" @click="playMix(m.artist)">
-          <span class="mix-cover" :class="`tone-${i % 6}`">
-            <ArtworkImage v-if="m.cover" :src="m.cover" alt="" />
-            <span class="mix-label">MIX</span>
-            <span class="mix-name">{{ m.artist }}</span>
-            <span class="play-fab mix-fab" aria-hidden="true"><Play :size="18" fill="currentColor" /></span>
-          </span>
-          <span class="mix-sub">{{ m.artist }} y artistas similares</span>
-        </button>
+        <MixCard v-for="m in mixes" :key="m.artist" :artist="m.artist" :cover="m.cover" @click="playMix(m.artist)" />
       </div>
     </section>
 
@@ -265,11 +261,11 @@ const greeting = ((): string => {
 .home-eyebrow { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 10px; color: var(--text-muted); font-size: 10px; font-weight: 800; letter-spacing: .13em; }
 .eyebrow-line { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); }
 .home-heading h1 { font-size: clamp(30px, 4vw, 42px); letter-spacing: -.045em; }
-.hero { position: relative; display: flex; align-items: center; min-height: 220px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: linear-gradient(120deg, #1c2325, #132023); box-shadow: 0 24px 50px -20px color-mix(in srgb, var(--ambient) 65%, transparent), var(--shadow-1); isolation: isolate; margin-top: 22px !important; }
+.hero { position: relative; display: flex; align-items: center; min-height: 220px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; --deep: color-mix(in srgb, var(--tone) 46%, #0e1416); background: var(--deep); transition: --tone .6s ease; box-shadow: 0 24px 50px -20px color-mix(in srgb, var(--tone) 80%, transparent), var(--shadow-1); isolation: isolate; margin-top: 22px !important; }
 .hero-art { position: absolute; inset: 0 0 0 auto; width: 50%; overflow: hidden; opacity: .86; -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); }
 .hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .hero-symbol { position: absolute; right: 16%; top: 20%; width: 128px; height: 128px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.15); border-radius: 24px; background: rgba(255,255,255,.06); color: #d2f5e3; transform: rotate(-8deg); }
-.hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #182022 12%, rgba(24,32,34,.96) 43%, rgba(24,32,34,.14) 100%); }
+.hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--deep) 12%, color-mix(in srgb, var(--deep) 94%, transparent) 43%, color-mix(in srgb, var(--deep) 55%, transparent) 62%, color-mix(in srgb, var(--deep) 10%, transparent) 100%); }
 .hero-content { position: relative; width: min(68%, 580px); padding: 28px 32px; }
 .hero-kicker { color: #65df9b; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
 .hero h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: 10px 0 5px; color: #fff; font-size: clamp(25px, 3vw, 35px); line-height: 1.1; font-weight: 750; letter-spacing: -.04em; }
@@ -306,9 +302,9 @@ const greeting = ((): string => {
 }
 @media (max-width: 600px) {
   /* Portada a sangre completa con el texto abajo, como un cartel */
-  .hero { align-items: flex-end; min-height: min(76vw, 320px); border-radius: 22px; box-shadow: 0 22px 50px -18px color-mix(in srgb, var(--ambient) 60%, transparent); }
+  .hero { align-items: flex-end; min-height: min(76vw, 320px); border-radius: 22px; box-shadow: 0 22px 50px -18px color-mix(in srgb, var(--tone) 80%, transparent); }
   .hero-art { inset: 0; width: 100%; opacity: 1; -webkit-mask-image: none; mask-image: none; }
-  .hero-shade { background: linear-gradient(180deg, rgba(8,12,13,.05) 0%, rgba(8,12,13,.3) 28%, rgba(8,12,13,.82) 62%, rgba(8,12,13,.97) 100%); }
+  .hero-shade { background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--deep) 26%, transparent) 30%, color-mix(in srgb, var(--deep) 82%, transparent) 60%, var(--deep) 100%); }
   .hero-content { width: 100%; padding: 20px; }
   .hero h2 { font-size: clamp(24px, 7vw, 30px); }
   .hero p { font-size: 14px; }
@@ -349,119 +345,6 @@ const greeting = ((): string => {
   margin: 2px 0;
 }
 
-/* Mixes */
-.mix {
-  flex: 0 0 auto;
-  width: 160px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-}
-.mix-cover {
-  position: relative;
-  display: block;
-  aspect-ratio: 1;
-  border-radius: var(--radius);
-  overflow: hidden;
-  box-shadow: var(--shadow-cover);
-}
-.mix-cover img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: saturate(1.2);
-  transition: transform 0.4s var(--ease-out);
-}
-/* Velo de color + banda inferior, a lo "Daily Mix" */
-.mix-cover::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, var(--tone) 0 24%, transparent 60%);
-  mix-blend-mode: normal;
-}
-.tone-0 {
-  --tone: #1e8a5a;
-}
-.tone-1 {
-  --tone: #b0306a;
-}
-.tone-2 {
-  --tone: #2d5fc4;
-}
-.tone-3 {
-  --tone: #c2621b;
-}
-.tone-4 {
-  --tone: #7a3fc0;
-}
-.tone-5 {
-  --tone: #b83232;
-}
-.mix-label {
-  position: absolute;
-  z-index: 1;
-  top: 10px;
-  left: 10px;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-}
-.mix-name {
-  position: absolute;
-  z-index: 1;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mix-fab {
-  position: absolute;
-  z-index: 2;
-  right: 10px;
-  bottom: 40px;
-  width: 42px;
-  height: 42px;
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 0.2s,
-    transform 0.25s var(--ease-out);
-}
-.mix-sub {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-@media (hover: hover) {
-  .mix:hover img {
-    transform: scale(1.05);
-  }
-  .mix:hover .mix-fab {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (min-width: 1024px) {
   .settings {
     display: none;
@@ -477,9 +360,6 @@ const greeting = ((): string => {
     scroll-padding-inline: 0;
     gap: 2px var(--space-4);
   }
-  .mix {
-    width: 196px;
-  }
 }
 @media (min-width: 2200px) {
   .picks { grid-auto-columns: calc((100% - 3 * var(--space-4)) / 4); }
@@ -493,6 +373,5 @@ const greeting = ((): string => {
   .hero-kicker, .home-eyebrow { font-size: 12px; }
   .hero-play, .hero-secondary { min-height: 46px; font-size: 14px; }
   .hero-play { padding: 0 20px; }
-  .mix { width: 232px; }
 }
 </style>

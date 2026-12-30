@@ -28,6 +28,8 @@ import { isLetterboxed } from '@/shared/lib/youtube'
 import LyricsStage from '@/features/lyrics/LyricsStage.vue'
 import { useLyrics } from '@/features/lyrics/useLyrics'
 import AudioSpectrum from './AudioSpectrum.vue'
+import CanvasVideo from './CanvasVideo.vue'
+import { useCanvas } from './canvas'
 import MarqueeText from '@/shared/ui/MarqueeText.vue'
 import TrackRow from '@/shared/ui/TrackRow.vue'
 import ArtworkImage from '@/shared/ui/ArtworkImage.vue'
@@ -70,6 +72,10 @@ function toggleLyrics(): void {
   setLyrics(!showLyrics.value)
   showQueue.value = false
 }
+/** Trozo del videoclip: a pantalla completa en el celular, dentro de la carátula en la PC. */
+const clip = useCanvas()
+const clipReady = ref(false)
+watch(clip, () => (clipReady.value = false))
 const pct = computed(() => `${player.progress * 100}%`)
 const isFav = computed(() => !!player.current && lib.isFavorite(player.current.id))
 const art = computed(() => player.current?.thumbnail ?? '')
@@ -124,7 +130,7 @@ function onTouchEnd(): void {
 <template>
   <section
     class="full"
-    :class="{ grabbing, 'full--lyrics': showLyrics && !isDesktop }"
+    :class="{ grabbing, 'full--lyrics': showLyrics && !isDesktop, 'full--clip': clipReady && !isDesktop }"
     :style="dragY ? { transform: `translateY(${dragY}px)` } : undefined"
     role="dialog"
     aria-label="Reproductor"
@@ -137,6 +143,7 @@ function onTouchEnd(): void {
       <ArtworkImage v-if="art" class="blob b1" soft :src="art" :video-id="player.current?.id" alt="" />
       <ArtworkImage v-if="art" class="blob b2" soft :src="art" :video-id="player.current?.id" alt="" />
     </div>
+    <CanvasVideo v-if="clip && !isDesktop" :key="clip" class="clip" :src="clip" :playing="player.isPlaying" @ready="clipReady = true" />
     <div class="scrim" />
 
     <div class="inner">
@@ -181,6 +188,7 @@ function onTouchEnd(): void {
           <div v-else-if="!showQueue || isDesktop" class="art-wrap">
             <div class="art" :class="{ paused: !player.isPlaying }">
               <ArtworkImage :class="{ lb: isLetterboxed(art) }" :src="art" :video-id="player.current?.id" :alt="player.current?.title" loading="eager" />
+              <CanvasVideo v-if="clip && isDesktop" :key="clip" :src="clip" :playing="player.isPlaying" />
             </div>
           </div>
           <div v-else class="queue queue--inline">
@@ -209,7 +217,7 @@ function onTouchEnd(): void {
             </button>
           </div>
 
-          <AudioSpectrum v-if="!showLyrics && (isDesktop || !showQueue)" :playing="player.isPlaying" />
+          <AudioSpectrum v-if="!showLyrics && (isDesktop || (!showQueue && !clipReady))" :playing="player.isPlaying" />
 
           <div class="scrubber">
             <input
@@ -462,6 +470,19 @@ function onTouchEnd(): void {
   transition:
     transform 0.55s var(--ease-spring),
     box-shadow 0.55s ease;
+}
+/* ---- Videoclip de fondo (celular): sustituye a la carátula y al fondo difuminado ---- */
+.full--clip .blob { display: none; }
+.full--clip .art { visibility: hidden; }
+.full--clip .scrim {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.08) 22%, rgba(0, 0, 0, 0.12) 45%, rgba(0, 0, 0, 0.82) 82%);
+}
+/* Con letra encima, más oscuro y parejo para leerla */
+.full--clip.full--lyrics .scrim {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.52) 50%, rgba(0, 0, 0, 0.8));
+}
+.art {
+  position: relative;
 }
 .art img {
   display: block;

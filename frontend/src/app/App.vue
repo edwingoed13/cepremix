@@ -20,11 +20,13 @@ import InstallPopup from '@/features/install/InstallPopup.vue'
 import UpdatePopup from '@/features/update/UpdatePopup.vue'
 import OfflinePage from '@/features/offline/OfflinePage.vue'
 import { useAmbientColor } from '@/features/player/ambient'
+import { usePrepareCanvas } from '@/features/player/canvas'
 import { hideSplash } from '@/shared/lib/splash'
 
 const player = usePlayerStore()
 useLibraryStore() // activa el seguimiento de historial desde el arranque
 useAmbientColor() // tiñe la UI con el color de la carátula que suena
+usePrepareCanvas() // el servidor va preparando el video de fondo mientras suena
 const isDesktop = useMediaQuery('(min-width: 1024px)')
 const route = useRoute()
 const router = useRouter()

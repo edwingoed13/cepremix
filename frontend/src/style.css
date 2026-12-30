@@ -139,6 +139,13 @@
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
+/* Color sacado de cada portada (useCoverTone); registrado para que cambie con transición */
+@property --tone {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #2a3b40;
+}
+
 * {
   -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
