@@ -73,7 +73,7 @@ function toggleLyrics(): void {
   showQueue.value = false
 }
 /** Trozo del videoclip: a pantalla completa en el celular, dentro de la carátula en la PC. */
-const clip = useCanvas()
+const { src: clip, failed: clipFailed } = useCanvas()
 const clipReady = ref(false)
 watch(clip, () => (clipReady.value = false))
 const pct = computed(() => `${player.progress * 100}%`)
@@ -143,7 +143,7 @@ function onTouchEnd(): void {
       <ArtworkImage v-if="art" class="blob b1" soft :src="art" :video-id="player.current?.id" alt="" />
       <ArtworkImage v-if="art" class="blob b2" soft :src="art" :video-id="player.current?.id" alt="" />
     </div>
-    <CanvasVideo v-if="clip && !isDesktop" :key="clip" class="clip" :src="clip" :playing="player.isPlaying" @ready="clipReady = true" />
+    <CanvasVideo v-if="clip && !isDesktop" :key="clip" class="clip" :src="clip" :playing="player.isPlaying" @ready="clipReady = true" @failed="clipFailed" />
     <div class="scrim" />
 
     <div class="inner">
@@ -188,7 +188,7 @@ function onTouchEnd(): void {
           <div v-else-if="!showQueue || isDesktop" class="art-wrap">
             <div class="art" :class="{ paused: !player.isPlaying }">
               <ArtworkImage :class="{ lb: isLetterboxed(art) }" :src="art" :video-id="player.current?.id" :alt="player.current?.title" loading="eager" />
-              <CanvasVideo v-if="clip && isDesktop" :key="clip" :src="clip" :playing="player.isPlaying" />
+              <CanvasVideo v-if="clip && isDesktop" :key="clip" :src="clip" :playing="player.isPlaying" @failed="clipFailed" />
             </div>
           </div>
           <div v-else class="queue queue--inline">

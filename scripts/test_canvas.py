@@ -59,7 +59,7 @@ class Clip(unittest.TestCase):
             self.assertEqual(len(frames), canvas.SCENES * canvas.SCENE * 10)
             self.assertEqual(frames[0].shape, (canvas.HEIGHT, canvas.WIDTH, 3))
             self.assertGreater(frames[0][:20].mean(), 60)  # sin la banda negra
-            self.assertLess(os.path.getsize(out), 900_000)
+            self.assertLess(os.path.getsize(out), 1_800_000)
 
     def test_still_image_is_rejected(self):
         source = os.path.join(self.dir, "a.mp4")

@@ -1,27 +1,50 @@
 import { useLocalStorage, useMediaQuery, useOnline, watchDebounced } from '@vueuse/core'
-import { onScopeDispose, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { usePlayerStore } from './player.store'
 
+type Net = { saveData?: boolean; effectiveType?: string }
+const net = (): Net | undefined => (navigator as { connection?: Net }).connection
+
+/** Lo que se eligió en Ajustes: '' = nada todavía. */
+const chosen = useLocalStorage<'' | 'on' | 'off'>('player:canvas-choice', localStorage.getItem('player:canvas') === 'false' ? 'off' : '')
+const calm = useMediaQuery('(prefers-reduced-motion: reduce)')
+
+/** El teléfono pide menos movimiento o ahorrar datos: empieza apagado, pero se puede encender. */
+export const canvasHeld = computed(() => !chosen.value && (calm.value || !!net()?.saveData))
 /** Preferencia de Ajustes: video de fondo en el reproductor. */
-export const canvasOn = useLocalStorage('player:canvas', true)
+export const canvasOn = computed({
+  get: () => (chosen.value ? chosen.value === 'on' : !canvasHeld.value),
+  set: (on) => (chosen.value = on ? 'on' : 'off'),
+})
 
 const WAIT = 900 // quien pasa canciones rápido no pide nada
 const POLL = 1500
-const TRIES = 60 // la primera vez que alguien lo pide tarda ~20 s en prepararse
+const TRIES = 80 // la primera vez que alguien lo pide tarda ~30 s en prepararse
 const KEEP = 6
 
-/** AV1 pesa la mitad; los iPhone sin ese lector reciben H.264. */
-const format = document.createElement('video').canPlayType('video/mp4; codecs="av01.0.04M.08"') ? 'av1' : 'h264'
-
-const query = `v=2&f=${format}` // v: la VERSION de canvas.py, para no ver los que guardó el navegador
+/** AV1 pesa la mitad. H.264, para los que no lo leen (muchos iPhone), van a tirones o ya fallaron. */
+const av1Failed = useLocalStorage('player:canvas-h264', false)
+const av1Smooth: Promise<boolean> = (async () => {
+  const contentType = 'video/mp4; codecs="av01.0.05M.08"'
+  if (!document.createElement('video').canPlayType(contentType)) return false
+  try {
+    const video = { contentType, width: 608, height: 1080, bitrate: 600_000, framerate: 30 }
+    const info = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video })
+    return info.supported && info.smooth
+  } catch {
+    return true // navegador sin esa consulta
+  }
+})()
+const wantsAv1 = async (): Promise<boolean> => !av1Failed.value && (await av1Smooth)
+/** v: la VERSION de canvas.py, para no ver los que guardó el navegador. */
+const address = async (id: string): Promise<string> => `/canvas/${encodeURIComponent(id)}?v=3&f=${(await wantsAv1()) ? 'av1' : 'h264'}`
 
 const ready = new Map<string, string>() // id -> blob:
 const missing = new Set<string>()
 
-/** Con ahorro de datos o conexión lenta no se descarga. */
+/** Solo con señal muy mala. '3g' no cuenta: Android lo dice a menudo con buena conexión. */
 function lightNetwork(): boolean {
-  const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection
-  return !!net?.saveData || ['slow-2g', '2g', '3g'].includes(net?.effectiveType ?? '')
+  return ['slow-2g', '2g'].includes(net()?.effectiveType ?? '')
 }
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -38,8 +61,8 @@ async function ask(id: string, signal: AbortSignal): Promise<string | null | 'wa
   const known = ready.get(id)
   if (known) return known
   if (missing.has(id)) return null
-  const response = await fetch(`/canvas/${encodeURIComponent(id)}?${query}`, { signal })
-  if (response.status === 202 || response.status === 503) return 'wait'
+  const response = await fetch(await address(id), { signal })
+  if (response.status === 202 || response.status >= 500) return 'wait'
   if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('video/')) {
     missing.add(id)
     return null
@@ -71,7 +94,7 @@ export function usePrepareCanvas(): void {
       if (!ids || lightNetwork()) return
       for (const id of ids.split(',')) {
         if (!/^[\w-]{11}$/.test(id) || ready.has(id) || missing.has(id)) continue
-        await fetch(`/canvas/${encodeURIComponent(id)}?${query}&solo=1`).catch(() => undefined)
+        await fetch(`${await address(id)}&solo=1`).catch(() => undefined)
       }
     },
     { debounce: WAIT, immediate: true },
@@ -82,16 +105,16 @@ export function usePrepareCanvas(): void {
  * Trozo del videoclip de la canción actual (blob:) o null. Solo trabaja mientras existe quien lo
  * usa (el reproductor abierto), y deja preparándose en el servidor el de la siguiente.
  */
-export function useCanvas(): Ref<string | null> {
+export function useCanvas(): { src: Ref<string | null>; failed: () => Promise<void> } {
   const player = usePlayerStore()
-  const calm = useMediaQuery('(prefers-reduced-motion: reduce)')
   const online = useOnline()
   const src = ref<string | null>(null)
+  const retry = ref(0)
   let job: AbortController | undefined
 
   watch(
-    () => (canvasOn.value && !calm.value && online.value ? player.current?.id : undefined),
-    async (id) => {
+    [() => (canvasOn.value && online.value ? player.current?.id : undefined), retry] as const,
+    async ([id]) => {
       job?.abort()
       src.value = (id && ready.get(id)) || null
       if (!id || !/^[\w-]{11}$/.test(id) || lightNetwork()) return
@@ -115,5 +138,21 @@ export function useCanvas(): Ref<string | null> {
     { immediate: true },
   )
   onScopeDispose(() => job?.abort())
-  return src
+
+  /** El teléfono no pudo mostrarlo: se pide en H.264, y si tampoco, queda la carátula. */
+  async function failed(): Promise<void> {
+    const id = player.current?.id
+    if (!id || !src.value) return
+    if (await wantsAv1()) {
+      av1Failed.value = true
+      for (const url of ready.values()) URL.revokeObjectURL(url)
+      ready.clear()
+    } else {
+      missing.add(id)
+      ready.delete(id)
+    }
+    src.value = null
+    retry.value += 1
+  }
+  return { src, failed }
 }

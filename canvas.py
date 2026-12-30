@@ -1,7 +1,7 @@
 """Videos cortos de fondo, como los "Canvas" de Spotify: 18 s con escenas del videoclip, mudos y en bucle.
 
 No son GIF: son MP4 (AV1 o H.264), que pesan unas diez veces menos y los mueve el chip de video del
-teléfono. Se sacan una sola vez por canción y se guardan en media/canvas (unos 550 KB en AV1). Solo
+teléfono. Se sacan una sola vez por canción y se guardan en media/canvas (alrededor de 1 MB en AV1). Solo
 se conserva ese trozo: el videoclip se baja a un archivo temporal y se borra al terminar.
 
 GET /canvas/{id} -> 200 video | 202 preparándose | 404 esta canción no tiene videoclip
@@ -33,12 +33,12 @@ SCENES = 6  # escenas de distintas partes del videoclip
 SCENE = 3  # segundos de cada una
 SAMPLES = 12  # momentos que se miran para elegirlas
 FADE = 10  # fotogramas que se funden entre escenas, y del final al principio
-WIDTH, HEIGHT = 540, 720
-VERSION = "v2"  # al cambiar la calidad se sube, aquí y en canvas.ts: los anteriores se rehacen
+WIDTH, HEIGHT = 608, 1080  # vertical, como la pantalla del celular
+VERSION = "v3"  # al cambiar la calidad se sube, aquí y en canvas.ts: los anteriores se rehacen
 # AV1 pesa cerca de la mitad y lo leen Chrome, Android, Edge y Firefox. H.264, para el resto (iPhone).
 FORMATS = {
-    "av1": ("libsvtav1", {"preset": "6", "crf": "44", "svtav1-params": "tune=0:lp=2:film-grain=0"}),
-    "h264": ("libx264", {"preset": "medium", "crf": "29", "maxrate": "380k", "bufsize": "1520k", "profile": "high", "tune": "film"}),
+    "av1": ("libsvtav1", {"preset": "6", "crf": "38", "svtav1-params": "tune=0:lp=2:film-grain=0"}),
+    "h264": ("libx264", {"preset": "medium", "crf": "28", "maxrate": "750k", "bufsize": "3000k", "profile": "high", "tune": "film"}),
 }
 NO_VIDEO = 3  # código de salida: la canción no tiene videoclip
 
@@ -97,7 +97,7 @@ def stream_url(video_id: str, cookies: Optional[str]) -> Dict[str, Any]:
     import yt_dlp
 
     options: Dict[str, Any] = {
-        "format": "bestvideo[vcodec^=avc1][height<=720][height>=340]/bestvideo[height<=720]",
+        "format": "bestvideo[ext=mp4][dynamic_range=?SDR][height<=1080][height>=340]/bestvideo[height<=1080]",
         "quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
         "js_runtimes": {"deno": {}, "node": {}},
     }
@@ -204,13 +204,16 @@ def make_clip(url: str, headers: Dict[str, str], outs: Dict[str, str]) -> bool:
                 targets.append((target, video))
                 codec = video.codec_context
                 codec.width, codec.height, codec.pix_fmt = WIDTH, HEIGHT, "yuv420p"
+                codec.colorspace = codec.color_primaries = codec.color_trc = 1  # BT.709: sin esto cambian los tonos
+                codec.color_range = 1
                 codec.thread_count = 2
                 codec.gop_size = fps * 10  # solo se ve de corrido: pocos fotogramas completos, pesa menos
                 codec.options = options
 
             def emit(pixels: Any) -> None:
                 for target, video in targets:
-                    target.mux(video.encode(av.VideoFrame.from_ndarray(pixels.astype(np.uint8), format="rgb24")))
+                    frame = av.VideoFrame.from_ndarray(pixels.astype(np.uint8), format="rgb24")
+                    target.mux(video.encode(frame.reformat(format="yuv420p", dst_colorspace="ITU709")))
 
             def blend(old: Any, new: Any, i: int) -> Any:
                 mix = (i + 1) / (FADE + 1)

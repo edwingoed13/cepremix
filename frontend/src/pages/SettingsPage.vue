@@ -29,7 +29,7 @@ import { useUiStore } from '@/shared/lib/ui.store'
 import { usePlayerStore } from '@/features/player/player.store'
 import { useLibraryStore } from '@/features/library/library.store'
 import { useAuthStore } from '@/features/auth/auth.store'
-import { canvasOn } from '@/features/player/canvas'
+import { canvasHeld, canvasOn } from '@/features/player/canvas'
 import { useOfflineStore } from '@/features/offline/offline.store'
 import { useInstallStore } from '@/features/install/install.store'
 import UserAvatar from '@/shared/ui/UserAvatar.vue'
@@ -199,7 +199,8 @@ async function logout(): Promise<void> {
         <span class="ic"><Clapperboard :size="18" /></span>
         <span class="label">
           Video de fondo
-          <small>Un trozo corto del videoclip en el reproductor, si la canción lo tiene. No se usa con ahorro de datos</small>
+          <small v-if="canvasHeld">Apagado porque tu celular pide ahorrar datos o menos animaciones. Tócalo para verlo igual</small>
+          <small v-else>Escenas del videoclip en el reproductor, si la canción lo tiene</small>
         </span>
         <span class="switch" :class="{ on: canvasOn }" aria-hidden="true"><i /></span>
       </li>
